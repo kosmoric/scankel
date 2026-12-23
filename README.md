@@ -25,7 +25,7 @@ Licensed under the [MIT License](LICENSE).
 - **ID Card Mode:** Capture or import front and back sides and place both neatly onto a single A4 PDF page at standard ISO/IEC 7810 ID-1 dimensions (85.6 × 53.98 mm).
 - **Local Organization:** Folders, rename, live search across titles and OCR text, sort by date/name, and Trash/Recycle Bin with restore and permanent delete.
 - **Theme & Languages:** Follows OS theme (Kosmoric monochrome dark mode: `#0A0A0A` background, `#121212` panels, `#18181A` cards/inputs, `#27272A` borders, crisp `#FFFFFF` accents; clean `#FFFFFF` light mode with `#000000` accents). Supports English (LTR), Arabic (RTL), and Kurdish Sorani (RTL).
-- **Website:** [https://argon-forge.pages.dev](https://argon-forge.pages.dev)
+- **Kynstel (Kosmoric):** [https://kynstel.pages.dev](https://kynstel.pages.dev)
 
 ## Building Locally
 ```bash

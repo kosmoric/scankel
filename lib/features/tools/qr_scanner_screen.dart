@@ -209,7 +209,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
               controller: _genCtrl,
               maxLines: 3,
               decoration: const InputDecoration(
-                hintText: 'https://argon-forge.pages.dev',
+                hintText: 'https://kynstel.pages.dev',
               ),
             ),
             const SizedBox(height: 12),

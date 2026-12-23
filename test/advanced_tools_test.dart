@@ -117,7 +117,7 @@ void main() {
     );
     expect(sheetPdf.length, greaterThan(500));
 
-    const payload = 'https://argon-forge.pages.dev';
+    const payload = 'https://kynstel.pages.dev';
     final qrPng = QrService.generateQrPng(payload);
     final decodedQr = await QrService.decodeFromBytes(qrPng);
     expect(decodedQr, equals(payload));

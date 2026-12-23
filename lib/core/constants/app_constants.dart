@@ -7,7 +7,7 @@ class AppConstants {
   static const String appVersion = '1.0.0';
   static const String aboutTagline =
       'Built by Kosmoric — Free, Open-Source & Offline';
-  static const String websiteUrl = 'https://argon-forge.pages.dev';
+  static const String websiteUrl = 'https://kynstel.pages.dev';
   static const String githubUrl = 'https://github.com/kosmoric/scankel';
   static const String licenseName = 'MIT License';
 
