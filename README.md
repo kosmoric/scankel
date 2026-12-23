@@ -2,7 +2,7 @@
 
 **Built by Kosmoric — Free, Open-Source & Offline**
 
-A fast, minimalist, privacy-first document scanner alternative to CamScanner with:
+A fast, minimalist, privacy-first offline document scanner with:
 - **ZERO ads**
 - **ZERO watermarks**
 - **ZERO user accounts**
@@ -24,7 +24,7 @@ Licensed under the [MIT License](LICENSE).
 - **E-Signature & Annotations:** Draw smooth signatures or import transparent PNGs (with automatic white-paper removal), save locally, place/resize/rotate on pages, plus pen & multiply-blended highlighter tools with undo/redo.
 - **ID Card Mode:** Capture or import front and back sides and place both neatly onto a single A4 PDF page at standard ISO/IEC 7810 ID-1 dimensions (85.6 × 53.98 mm).
 - **Local Organization:** Folders, rename, live search across titles and OCR text, sort by date/name, and Trash/Recycle Bin with restore and permanent delete.
-- **Theme & Languages:** Follows OS theme (Kosmoric dark mode: `#0D0D0E` background, `#161618` panels, `#1A1A1C` cards/inputs, `#2A2A2D` borders, `#8B5CF6` violet accent; clean `#FFFFFF` light mode). Supports English (LTR), Arabic (RTL), and Kurdish Sorani (RTL).
+- **Theme & Languages:** Follows OS theme (Kosmoric monochrome dark mode: `#0A0A0A` background, `#121212` panels, `#18181A` cards/inputs, `#27272A` borders, crisp `#FFFFFF` accents; clean `#FFFFFF` light mode with `#000000` accents). Supports English (LTR), Arabic (RTL), and Kurdish Sorani (RTL).
 - **Website:** [https://argon-forge.pages.dev](https://argon-forge.pages.dev)
 
 ## Building Locally
