@@ -1,0 +1,58 @@
+name: argon_scanner
+description: >-
+  ArgonScanner by ArgonForge AI — 100% free, open-source, offline document
+  scanner. Zero ads, zero watermarks, zero accounts, zero cloud dependencies.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.12.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+
+  # State management
+  provider: ^6.1.6
+
+  # Local storage & paths
+  path_provider: ^2.1.7
+  path: ^1.9.1
+  uuid: ^4.7.0
+  intl: ^0.20.3
+
+  # Image processing & pure-Dart CV / filters
+  image: ^4.13.1
+  archive: ^4.7.1
+  zxing2: ^0.2.4
+
+  # PDF generation, rendering, merge/split & encryption hashing
+  pdf: ^3.14.0
+  printing: ^6.0.0
+  crypto: ^3.0.8
+
+  # Capture & file import/export
+  file_picker: ^13.6.3
+  desktop_drop: ^0.8.0
+  camera: ^0.12.2
+  camera_windows: ^0.3.1
+  share_plus: ^13.3.1
+
+  # On-device offline AI document scanner & OCR (Android)
+  google_mlkit_document_scanner: ^0.7.2
+  google_mlkit_text_recognition: ^1.0.3
+
+  # Desktop window framing (Windows & Linux)
+  window_manager: ^0.5.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icon/argonscanner_256.png
