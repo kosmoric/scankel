@@ -2,7 +2,6 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../../core/imaging/advanced_tools.dart';
 import '../../core/l10n/app_localizations.dart';
-import '../../ui/theme/app_theme.dart';
 import 'source_picker.dart';
 
 class _IdPhotoPreset {
@@ -172,13 +171,13 @@ class _IdPhotoMakerScreenState extends State<IdPhotoMakerScreen> {
               margin: const EdgeInsets.only(right: 12),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
               decoration: BoxDecoration(
-                color: AppTheme.brandViolet,
+                color: cs.primary,
                 borderRadius: BorderRadius.circular(18),
               ),
               child: Text(
                 l10n.export,
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: cs.onPrimary,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),

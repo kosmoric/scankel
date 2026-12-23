@@ -1,6 +1,6 @@
 name: argon_scanner
 description: >-
-  ArgonScanner by ArgonForge AI — 100% free, open-source, offline document
+  Scankel by Kosmoric — 100% free, open-source, offline document
   scanner. Zero ads, zero watermarks, zero accounts, zero cloud dependencies.
 publish_to: 'none'
 version: 1.0.0+1
@@ -55,4 +55,4 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/icon/argonscanner_256.png
+    - assets/icon/scankel_256.png

@@ -31,7 +31,7 @@ class _WatermarkStampScreenState extends State<WatermarkStampScreen> {
   double _opacity = 0.28;
   double _angle = -30.0;
   double _scale = 1.0;
-  int _colorVal = 0xFF8B5CF6;
+  int _colorVal = 0xFF18181B;
   bool _tiled = true;
   Uint8List? _preview;
   bool _working = false;
@@ -196,7 +196,7 @@ class _WatermarkStampScreenState extends State<WatermarkStampScreen> {
                     Row(
                       children: [
                         for (final c in [
-                          0xFF8B5CF6,
+                          0xFF18181B,
                           0xFFDC2626,
                           0xFF1F2937,
                           0xFF2563EB,

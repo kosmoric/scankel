@@ -1,5 +1,5 @@
-// Generates ArgonScanner launcher icons from assets/icon/argonscanner_logo.png for:
-// - Master & Linux PNGs: assets/icon/argonscanner_512.png, argonscanner_256.png
+// Generates Scankel launcher icons from assets/icon/scankel_logo.png for:
+// - Master & Linux PNGs: assets/icon/scankel_512.png, scankel_256.png
 // - Android legacy mipmaps (mdpi..xxxhdpi) with rounded corners
 // - Android adaptive icons (API 26+): mipmap-anydpi-v26/ic_launcher*.xml,
 //   drawable-*/ic_launcher_foreground.png, values/ic_launcher_background.xml
@@ -125,7 +125,7 @@ List<int> _u32le(int v) => [
     ];
 
 Future<void> main() async {
-  const sourcePath = 'assets/icon/argonscanner_logo.png';
+  const sourcePath = 'assets/icon/scankel_logo.png';
   final sourceFile = File(sourcePath);
   if (!await sourceFile.exists()) {
     stderr.writeln('ERROR: Source icon not found at $sourcePath');
@@ -155,7 +155,7 @@ Future<void> main() async {
   final rounded512 = applyRoundedMask(master512, 0.22);
 
   await Directory('assets/icon').create(recursive: true);
-  await File('assets/icon/argonscanner_512.png')
+  await File('assets/icon/scankel_512.png')
       .writeAsBytes(img.encodePng(master512));
   final linux256 = img.copyResize(
     rounded512,
@@ -163,7 +163,7 @@ Future<void> main() async {
     height: 256,
     interpolation: img.Interpolation.cubic,
   );
-  await File('assets/icon/argonscanner_256.png')
+  await File('assets/icon/scankel_256.png')
       .writeAsBytes(img.encodePng(linux256));
 
   // 2. Android legacy mipmaps (clean rounded square).

@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 
-/// Displays the official ArgonScanner brand logo generated from
-/// `assets/icon/argonscanner_logo.png` (bundled as `argonscanner_256.png`).
-class ArgonLogo extends StatelessWidget {
+/// Displays the official Scankel brand logo generated from
+/// `assets/icon/scankel_logo.png` (bundled as `scankel_256.png`).
+class ScankelLogo extends StatelessWidget {
   final double size;
   final double? borderRadius;
 
-  const ArgonLogo({
+  const ScankelLogo({
     super.key,
     this.size = 36,
     this.borderRadius,
@@ -20,7 +20,7 @@ class ArgonLogo extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: const Color(0xFF0B0A0C),
+        color: const Color(0xFF000000),
         borderRadius: BorderRadius.circular(radius),
         border: Border.all(
           color: isDark ? const Color(0xFF2A2A2D) : const Color(0xFFE4E4E7),
@@ -29,7 +29,7 @@ class ArgonLogo extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: Image.asset(
-        'assets/icon/argonscanner_256.png',
+        'assets/icon/scankel_256.png',
         width: size,
         height: size,
         fit: BoxFit.cover,

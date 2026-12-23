@@ -68,7 +68,7 @@ class _PdfToolsScreenState extends State<PdfToolsScreen> {
 
       final savedUri = await FilePicker.saveFile(
         dialogTitle: 'Save merged PDF',
-        fileName: 'ArgonMerged.pdf',
+        fileName: 'ScankelMerged.pdf',
         bytes: merged,
         mimeType: 'application/pdf',
         windowsOptions: const WindowsOptions(saveExtensions: ['pdf']),

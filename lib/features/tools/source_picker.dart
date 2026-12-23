@@ -38,7 +38,7 @@ class ToolSourcePicker {
 
   static String sanitizeFileName(String name) {
     final cleaned = name.replaceAll(RegExp(r'[\\/:*?"<>|]+'), '_').trim();
-    return cleaned.isEmpty ? 'ArgonScanner' : cleaned;
+    return cleaned.isEmpty ? 'Scankel' : cleaned;
   }
 
   /// Picks a single image (from Camera, Gallery/File, or an existing library doc page).
@@ -248,7 +248,7 @@ class ToolSourcePicker {
       }
       if (images.isEmpty) return null;
       return ToolSource(
-        title: p.basenameWithoutExtension(picked.first.path ?? 'ArgonExport'),
+        title: p.basenameWithoutExtension(picked.first.path ?? 'ScankelExport'),
         pageImages: images,
       );
     }

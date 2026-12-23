@@ -19,13 +19,13 @@ mkdir -p "$APP_DIR/usr/share/icons/hicolor/256x256/apps"
 mkdir -p "$APP_DIR/usr/share/metainfo"
 
 cp -r "$BUNDLE_DIR"/* "$APP_DIR/usr/bin/"
-cp packaging/linux/argonscanner.desktop "$APP_DIR/argonscanner.desktop"
-cp packaging/linux/argonscanner.desktop "$APP_DIR/usr/share/applications/argonscanner.desktop"
+cp packaging/linux/scankel.desktop "$APP_DIR/scankel.desktop"
+cp packaging/linux/scankel.desktop "$APP_DIR/usr/share/applications/scankel.desktop"
 
-ICON_SRC="assets/icon/argonscanner_256.png"
+ICON_SRC="assets/icon/scankel_256.png"
 if [[ -f "$ICON_SRC" ]]; then
-  cp "$ICON_SRC" "$APP_DIR/argonscanner.png"
-  cp "$ICON_SRC" "$APP_DIR/usr/share/icons/hicolor/256x256/apps/argonscanner.png"
+  cp "$ICON_SRC" "$APP_DIR/scankel.png"
+  cp "$ICON_SRC" "$APP_DIR/usr/share/icons/hicolor/256x256/apps/scankel.png"
 fi
 
 cat > "$APP_DIR/AppRun" <<'EOF'
@@ -37,7 +37,7 @@ EOF
 chmod +x "$APP_DIR/AppRun"
 
 # Portable tar.gz archive as fallback
-tar -czf "$DIST_DIR/ArgonScanner-${VERSION}-linux-x64.tar.gz" -C "$BUNDLE_DIR" .
+tar -czf "$DIST_DIR/Scankel-${VERSION}-linux-x64.tar.gz" -C "$BUNDLE_DIR" .
 
 # Download appimagetool and build AppImage
 APPIMAGETOOL="/tmp/appimagetool-x86_64.AppImage"
@@ -48,6 +48,6 @@ fi
 
 ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGETOOL" \
   "$APP_DIR" \
-  "$DIST_DIR/ArgonScanner-${VERSION}-x86_64.AppImage"
+  "$DIST_DIR/Scankel-${VERSION}-x86_64.AppImage"
 
-echo "Built $DIST_DIR/ArgonScanner-${VERSION}-x86_64.AppImage"
+echo "Built $DIST_DIR/Scankel-${VERSION}-x86_64.AppImage"

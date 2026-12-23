@@ -14,7 +14,7 @@ import '../../core/models/document_model.dart';
 import '../../core/models/filter_params.dart';
 import '../../core/state/app_controller.dart';
 import '../../ui/theme/app_theme.dart';
-import '../../ui/widgets/argon_logo.dart';
+import '../../ui/widgets/scankel_logo.dart';
 import '../../ui/widgets/empty_state.dart';
 import '../../ui/widgets/tool_icon.dart';
 import '../capture/camera_scan_screen.dart';
@@ -29,14 +29,14 @@ import '../settings/settings_screen.dart';
 import 'tools_hub_screen.dart';
 import 'trash_screen.dart';
 
-/// Main ArgonScanner shell:
+/// Main Scankel shell:
 /// - **Mobile (`<820px`)**: Sleek 4-tab bottom navigation bar (`Home | Files | Tools | Settings`)
-///   matching the reference scanner layout in ArgonForge dark/violet branding:
+///   matching the reference scanner layout in Kosmoric dark/violet branding:
 ///   - `Home`: Search bar + 4×2 circular Quick Tools grid + elevated rounded `Recents` sheet
 ///     with minimalist paper empty state, violet-outlined `Scan new docs` button, & circular camera FAB.
 ///   - `Files`: Full library with folder pills, List/Grid toggle, sort, Trash, & Multi-Select batch bar.
 ///   - `Tools`: Categorized offline tool hub.
-///   - `Settings`: Theme, RTL languages, defaults, signatures, storage & ArgonForge About.
+///   - `Settings`: Theme, RTL languages, defaults, signatures, storage & Kosmoric About.
 /// - **Desktop (`>=820px`)**: Responsive sidebar + full library workspace with drag-and-drop import.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -679,17 +679,17 @@ class _HomeScreenState extends State<HomeScreen> {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 7, vertical: 2),
                         decoration: BoxDecoration(
-                          color: AppTheme.brandViolet.withAlpha(32),
+                          color: cs.onSurface.withAlpha(22),
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
                           doc.isIdCard
                               ? 'ID'
                               : '${doc.pages.length} ${doc.pages.length == 1 ? l10n.pageSingle : l10n.pages}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 10.5,
                             fontWeight: FontWeight.w600,
-                            color: AppTheme.brandVioletHighlight,
+                            color: cs.onSurface.withAlpha(215),
                           ),
                         ),
                       ),
@@ -789,15 +789,15 @@ class _HomeScreenState extends State<HomeScreen> {
                               height: 24,
                               decoration: BoxDecoration(
                                 color: isSel
-                                    ? AppTheme.brandViolet
+                                    ? cs.primary
                                     : Colors.black54,
                                 shape: BoxShape.circle,
                                 border: Border.all(
                                     color: Colors.white, width: 1.5),
                               ),
                               child: isSel
-                                  ? const Icon(Icons.check,
-                                      size: 14, color: Colors.white)
+                                  ? Icon(Icons.check,
+                                      size: 14, color: cs.onPrimary)
                                   : null,
                             ),
                           ),
@@ -887,7 +887,7 @@ class _HomeScreenState extends State<HomeScreen> {
             padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
             child: Row(
               children: [
-                const ArgonLogo(size: 30),
+                const ScankelLogo(size: 30),
                 const SizedBox(width: 10),
                 Expanded(
                   child: SizedBox(
@@ -1433,11 +1433,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildCircularCameraFab(AppLocalizations l10n) {
+    final cs = Theme.of(context).colorScheme;
     return FloatingActionButton(
       onPressed: Platform.isLinux ? _handleImportAny : () => _handleScan(),
       tooltip: Platform.isLinux ? l10n.importFiles : l10n.smartScan,
-      backgroundColor: AppTheme.brandViolet,
-      foregroundColor: Colors.white,
+      backgroundColor: cs.primary,
+      foregroundColor: cs.onPrimary,
       elevation: 4,
       shape: const CircleBorder(),
       child: Icon(
@@ -1460,7 +1461,7 @@ class _HomeScreenState extends State<HomeScreen> {
           padding: EdgeInsets.fromLTRB(8, 8, 8, 18),
           child: Row(
             children: [
-              ArgonLogo(size: 32),
+              ScankelLogo(size: 32),
               SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -1795,7 +1796,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             fontSize: 11.5,
                             fontWeight: sel ? FontWeight.w600 : FontWeight.w500,
                             color: sel
-                                ? AppTheme.brandVioletHighlight
+                                ? cs.primary
                                 : cs.onSurface.withAlpha(155),
                           );
                         }),
@@ -1804,7 +1805,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           return IconThemeData(
                             size: 24,
                             color: sel
-                                ? AppTheme.brandViolet
+                                ? cs.primary
                                 : cs.onSurface.withAlpha(165),
                           );
                         }),

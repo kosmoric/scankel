@@ -36,7 +36,7 @@ class SmartScannerService {
 
   /// Launches Google ML Kit's on-device Smart AI Document Scanner.
   ///
-  /// Returns raw JPEG bytes of each cropped, deskewed page so ArgonScanner can
+  /// Returns raw JPEG bytes of each cropped, deskewed page so Scankel can
   /// import them directly into its own editor, filter pipeline, OCR, signature,
   /// and PDF engine.
   static Future<SmartScanOutcome> scan({

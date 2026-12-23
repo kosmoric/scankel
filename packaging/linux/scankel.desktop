@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Scankel
+GenericName=Document Scanner
+Comment=Free, open-source, offline document scanner by Kosmoric
+Exec=argon_scanner %U
+Icon=scankel
+Terminal=false
+Categories=Office;Graphics;Scanning;
+MimeType=image/jpeg;image/png;image/webp;application/pdf;
+StartupWMClass=argon_scanner

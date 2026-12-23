@@ -1,8 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import '../theme/app_theme.dart';
 
-/// All solid filled duotone vector icons across ArgonScanner's Home Quick Tools
+/// All solid filled duotone vector icons across Scankel's Home Quick Tools
 /// and categorized Tools hub. Built with pure Flutter `CustomPainter` paths
 /// (zero external SVG bloat, crisp at every DPI).
 enum ToolIconKind {
@@ -53,10 +52,10 @@ class ToolIconCircle extends StatelessWidget {
     this.iconSize = 27,
   });
 
-  static Color accentOf(ToolIconKind kind) => switch (kind) {
-        ToolIconKind.smartScan => AppTheme.brandViolet,
-        ToolIconKind.batchScan => AppTheme.brandViolet,
-        ToolIconKind.manualCamera => const Color(0xFF9F7AEA),
+  static Color accentOf(ToolIconKind kind, {bool isDark = true}) => switch (kind) {
+        ToolIconKind.smartScan => isDark ? const Color(0xFFE4E4E7) : const Color(0xFF18181B),
+        ToolIconKind.batchScan => isDark ? const Color(0xFFE4E4E7) : const Color(0xFF18181B),
+        ToolIconKind.manualCamera => isDark ? const Color(0xFFD4D4D8) : const Color(0xFF27272A),
         ToolIconKind.scanCode => const Color(0xFF2FB9A8),
         ToolIconKind.pdfTools => const Color(0xFFEE5A44),
         ToolIconKind.toPpt => const Color(0xFFE06647),
@@ -74,8 +73,8 @@ class ToolIconCircle extends StatelessWidget {
         ToolIconKind.compressPdf => const Color(0xFF6B6CE5),
         ToolIconKind.toExcel => const Color(0xFF2EB26A),
         ToolIconKind.lockPdf => const Color(0xFF34A853),
-        ToolIconKind.signature => AppTheme.brandVioletHighlight,
-        ToolIconKind.allTools => AppTheme.brandViolet,
+        ToolIconKind.signature => isDark ? const Color(0xFFE4E4E7) : const Color(0xFF18181B),
+        ToolIconKind.allTools => isDark ? const Color(0xFFE4E4E7) : const Color(0xFF18181B),
         ToolIconKind.idCard => const Color(0xFF2FB9A8),
         ToolIconKind.extractText => const Color(0xFF2FB9A8),
         ToolIconKind.bookMode => const Color(0xFF34A8A8),
@@ -91,7 +90,7 @@ class ToolIconCircle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final accent = accentOf(kind);
+    final accent = accentOf(kind, isDark: isDark);
     return Container(
       width: circleSize,
       height: circleSize,
@@ -125,13 +124,14 @@ class ToolIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return SizedBox(
       width: size,
       height: size,
       child: CustomPaint(
         painter: _ToolIconPainter(
           kind: kind,
-          primary: colorOverride ?? ToolIconCircle.accentOf(kind),
+          primary: colorOverride ?? ToolIconCircle.accentOf(kind, isDark: isDark),
         ),
       ),
     );
@@ -181,7 +181,7 @@ class _ToolIconPainter extends CustomPainter {
         canvas.drawPath(br, stroke);
         // 3 horizontal solid scan bars inside
         canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.25, h * 0.30, w * 0.50, h * 0.095), Radius.circular(h * 0.05)), fill);
-        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.17, h * 0.455, w * 0.66, h * 0.10), Radius.circular(h * 0.05)), Paint()..color = const Color(0xFFC4B5FD));
+        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.17, h * 0.455, w * 0.66, h * 0.10), Radius.circular(h * 0.05)), Paint()..color = const Color(0xFFFFFFFF));
         canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.25, h * 0.615, w * 0.50, h * 0.095), Radius.circular(h * 0.05)), fill);
         break;
 
@@ -325,7 +325,7 @@ class _ToolIconPainter extends CustomPainter {
         canvas.rotate(math.pi / 4);
         canvas.drawRRect(
           RRect.fromRectAndRadius(Rect.fromCenter(center: Offset.zero, width: sq * 0.90, height: sq * 0.90), Radius.circular(w * 0.065)),
-          Paint()..color = const Color(0xFF5B9BD5),
+          Paint()..color = const Color(0xFFA1A1AA),
         );
         canvas.restore();
         break;
@@ -412,7 +412,7 @@ class _ToolIconPainter extends CustomPainter {
           ..moveTo(m, h - m - c)..lineTo(m, h - m)..lineTo(m + c, h - m)
           ..moveTo(w - m - c, h - m)..lineTo(w - m, h - m)..lineTo(w - m, h - m - c);
         canvas.drawPath(frame, stroke);
-        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.25, h * 0.25, w * 0.44, h * 0.44), Radius.circular(w * 0.08)), Paint()..color = const Color(0xFF7C3AED));
+        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.25, h * 0.25, w * 0.44, h * 0.44), Radius.circular(w * 0.08)), Paint()..color = const Color(0xFF71717A));
         canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.31, h * 0.31, w * 0.44, h * 0.44), Radius.circular(w * 0.08)), fill);
         canvas.drawLine(Offset(w * 0.42, h * 0.53), Offset(w * 0.64, h * 0.53), whiteStroke..strokeWidth = w * 0.07);
         canvas.drawLine(Offset(w * 0.53, h * 0.42), Offset(w * 0.53, h * 0.64), whiteStroke..strokeWidth = w * 0.07);

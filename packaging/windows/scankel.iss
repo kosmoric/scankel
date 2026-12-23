@@ -1,13 +1,13 @@
-; ArgonScanner Inno Setup Script (Windows x64 Installer)
-; Built by ArgonForge AI — Free, Open-Source & Offline
+; Scankel Inno Setup Script (Windows x64 Installer)
+; Built by Kosmoric — Free, Open-Source & Offline
 
 #ifndef MyAppVersion
   #define MyAppVersion "1.0.0"
 #endif
 
-#define MyAppName "ArgonScanner"
-#define MyAppPublisher "ArgonForge AI"
-#define MyAppURL "https://github.com/argonforgeai/argonscanner"
+#define MyAppName "Scankel"
+#define MyAppPublisher "Kosmoric"
+#define MyAppURL "https://github.com/kosmoric/scankel"
 #define MyAppExeName "argon_scanner.exe"
 
 [Setup]
@@ -22,7 +22,7 @@ DefaultDirName={autopf}\{#MyAppName}
 DisableProgramGroupPage=yes
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\..\dist
-OutputBaseFilename=ArgonScanner-{#MyAppVersion}-windows-x64-setup
+OutputBaseFilename=Scankel-{#MyAppVersion}-windows-x64-setup
 SetupIconFile=..\..\windows\runner\resources\app_icon.ico
 Compression=lzma2/max
 SolidCompression=yes

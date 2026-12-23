@@ -55,3 +55,4 @@ argonscanner_audit.txt
 android/key.properties
 *.jks
 *.keystore
+*recovery-codes*.txt

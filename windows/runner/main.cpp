@@ -27,7 +27,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1160, 760);
-  if (!window.Create(L"ArgonScanner", origin, size)) {
+  if (!window.Create(L"Scankel", origin, size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

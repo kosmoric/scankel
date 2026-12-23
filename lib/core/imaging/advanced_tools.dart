@@ -153,7 +153,7 @@ class AdvancedTools {
   static Future<Uint8List> bakeCustomStamp({
     required Uint8List rawBytes,
     required String text,
-    int colorValue = 0xFF8B5CF6,
+    int colorValue = 0xFF18181B,
     double opacity = 0.25,
     double angleDeg = -30.0,
     double sizeScale = 1.0,
@@ -728,7 +728,7 @@ class AdvancedTools {
     final rows = math.max(1, ((format.height - margin * 2 + gap) / (boxH + gap)).floor());
     final mem = pw.MemoryImage(photoBytes);
 
-    final doc = pw.Document(title: 'ArgonScanner ID Photo Sheet');
+    final doc = pw.Document(title: 'Scankel ID Photo Sheet');
     doc.addPage(
       pw.Page(
         pageFormat: format,

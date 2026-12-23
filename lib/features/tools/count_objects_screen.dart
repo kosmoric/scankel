@@ -239,7 +239,7 @@ class _CountOverlayPainter extends CustomPainter {
     final radius = (math.min(size.width, size.height) * 0.024).clamp(10.0, 22.0);
     for (int i = 0; i < points.length; i++) {
       final center = Offset(points[i].x * size.width, points[i].y * size.height);
-      canvas.drawCircle(center, radius, Paint()..color = AppTheme.brandViolet.withAlpha(235));
+      canvas.drawCircle(center, radius, Paint()..color = const Color(0xE609090B));
       canvas.drawCircle(
         center,
         radius,

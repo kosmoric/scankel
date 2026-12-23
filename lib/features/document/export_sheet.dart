@@ -68,7 +68,7 @@ class _ExportSheetState extends State<ExportSheet> {
     try {
       final ctrl = context.read<AppController>();
       final baseName = _sanitizeName(widget.document.title);
-      final safeBase = baseName.isEmpty ? 'ArgonScan' : baseName;
+      final safeBase = baseName.isEmpty ? 'ScankelScan' : baseName;
 
       if (_format == ExportFormat.pdf) {
         final pageBytes = <Uint8List>[];

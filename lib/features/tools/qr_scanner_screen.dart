@@ -241,7 +241,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                 onPressed: () => ToolSourcePicker.saveOrShareBytes(
                   context: context,
                   bytes: _generatedPng!,
-                  fileName: 'ArgonQR',
+                  fileName: 'ScankelQR',
                   ext: 'png',
                   mimeType: 'image/png',
                   share: true,

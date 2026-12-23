@@ -8,7 +8,6 @@ import '../../core/constants/app_constants.dart';
 import '../../core/l10n/app_localizations.dart';
 import '../../core/models/document_model.dart';
 import '../../core/state/app_controller.dart';
-import '../../ui/theme/app_theme.dart';
 import '../../ui/widgets/empty_state.dart';
 import '../capture/camera_scan_screen.dart';
 import '../editor/annotate_screen.dart';
@@ -345,7 +344,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                     color: cs.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(
-                      color: checked ? AppTheme.brandViolet : cs.outline,
+                      color: checked ? cs.primary : cs.outline,
                       width: checked ? 2.4 : 1,
                     ),
                   ),
@@ -382,15 +381,15 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                                   height: 24,
                                   decoration: BoxDecoration(
                                     color: checked
-                                        ? AppTheme.brandViolet
+                                        ? cs.primary
                                         : Colors.black54,
                                     shape: BoxShape.circle,
                                     border: Border.all(
                                         color: Colors.white, width: 1.4),
                                   ),
                                   child: checked
-                                      ? const Icon(Icons.check,
-                                          size: 14, color: Colors.white)
+                                      ? Icon(Icons.check,
+                                          size: 14, color: cs.onPrimary)
                                       : null,
                                 ),
                               ),

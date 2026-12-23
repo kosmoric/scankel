@@ -34,7 +34,7 @@ Future<void> main() async {
   runApp(
     ChangeNotifierProvider.value(
       value: controller,
-      child: const ArgonScannerApp(),
+      child: const ScankelApp(),
     ),
   );
 }

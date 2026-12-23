@@ -240,14 +240,14 @@ class _PdfQuickActionScreenState extends State<PdfQuickActionScreen> {
                                   horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
                                 color: sel
-                                    ? AppTheme.brandViolet
+                                    ? cs.primary
                                     : Colors.black54,
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
                                 '${idx + 1}',
-                                style: const TextStyle(
-                                  color: Colors.white,
+                                style: TextStyle(
+                                  color: sel ? cs.onPrimary : Colors.white,
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
                                 ),

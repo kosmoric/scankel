@@ -65,7 +65,7 @@ class AppLocalizations {
           .replaceAll('{ext}', ext)
           .replaceAll('{size}', size);
 
-  String get appName => 'ArgonScanner';
+  String get appName => 'Scankel';
   String get allDocuments => t('allDocuments');
   String get folders => t('folders');
   String get newFolder => t('newFolder');

@@ -562,9 +562,9 @@ $presRels</Relationships>''',
       archive,
       'ppt/theme/theme1.xml',
       '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="ArgonClean">
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="ScankelClean">
   <a:themeElements>
-    <a:clrScheme name="ArgonClean">
+    <a:clrScheme name="ScankelClean">
       <a:dk1><a:srgbClr val="111113"/></a:dk1>
       <a:lt1><a:srgbClr val="FFFFFF"/></a:lt1>
       <a:dk2><a:srgbClr val="2A2A2D"/></a:dk2>
@@ -578,11 +578,11 @@ $presRels</Relationships>''',
       <a:hlink><a:srgbClr val="8B5CF6"/></a:hlink>
       <a:folHlink><a:srgbClr val="6D28D9"/></a:folHlink>
     </a:clrScheme>
-    <a:fontScheme name="ArgonClean">
+    <a:fontScheme name="ScankelClean">
       <a:majorFont><a:latin typeface="Calibri"/></a:majorFont>
       <a:minorFont><a:latin typeface="Calibri"/></a:minorFont>
     </a:fontScheme>
-    <a:fmtScheme name="ArgonClean">
+    <a:fmtScheme name="ScankelClean">
       <a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst>
       <a:lnStyleLst><a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="25400"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="38100"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst>
       <a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst>

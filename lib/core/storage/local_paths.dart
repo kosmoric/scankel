@@ -3,7 +3,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import '../constants/app_constants.dart';
 
-/// Manages all strictly local device directories for ArgonScanner.
+/// Manages all strictly local device directories for Scankel.
 class LocalPaths {
   final Directory root;
 

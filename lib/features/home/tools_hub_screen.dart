@@ -33,7 +33,7 @@ import '../tools/watermark_stamp_screen.dart';
 ///
 /// Every tool listed here is 100% real, free, open-source, offline, and watermark-free.
 /// Cloud-only / server-AI features (AI Chat, Solver AI, Formula OCR, Photo Translation)
-/// are intentionally excluded to uphold ArgonScanner's zero-cloud guarantee.
+/// are intentionally excluded to uphold Scankel's zero-cloud guarantee.
 class ToolsHubScreen extends StatefulWidget {
   final VoidCallback onSmartScan;
   final VoidCallback onManualCamera;
@@ -716,7 +716,7 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
                               fontWeight:
                                   active ? FontWeight.w600 : FontWeight.w500,
                               color: active
-                                  ? AppTheme.brandVioletHighlight
+                                  ? cs.primary
                                   : cs.onSurface.withAlpha(155),
                             ),
                           ),
@@ -726,7 +726,7 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
                             width: active ? 22 : 0,
                             height: 3,
                             decoration: BoxDecoration(
-                              color: AppTheme.brandViolet,
+                              color: cs.primary,
                               borderRadius: BorderRadius.circular(2),
                             ),
                           ),

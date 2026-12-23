@@ -6,7 +6,7 @@ import '../../core/l10n/app_localizations.dart';
 import '../../core/models/filter_params.dart';
 import '../../core/pdf/pdf_generator.dart';
 import '../../core/state/app_controller.dart';
-import '../../ui/widgets/argon_logo.dart';
+import '../../ui/widgets/scankel_logo.dart';
 import '../editor/signature_pad_screen.dart';
 
 /// Settings screen:
@@ -15,7 +15,7 @@ import '../editor/signature_pad_screen.dart';
 /// - Scanner defaults (default filter, default PDF compression, auto-capture, ID border)
 /// - Saved signatures manager
 /// - Local storage meter
-/// - About ArgonScanner by ArgonForge AI + GitHub placeholder link
+/// - About Scankel by Kosmoric + GitHub & website links
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
@@ -219,7 +219,7 @@ class SettingsScreen extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      const ArgonLogo(size: 46),
+                      const ScankelLogo(size: 46),
                       const SizedBox(width: 14),
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,

@@ -7,8 +7,8 @@ import 'core/state/app_controller.dart';
 import 'features/home/home_screen.dart';
 import 'ui/theme/app_theme.dart';
 
-class ArgonScannerApp extends StatelessWidget {
-  const ArgonScannerApp({super.key});
+class ScankelApp extends StatelessWidget {
+  const ScankelApp({super.key});
 
   @override
   Widget build(BuildContext context) {

@@ -1,4 +1,4 @@
-name: Build & Release ArgonScanner
+name: Build & Release Scankel
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
 
 env:
   FLUTTER_VERSION: '3.50.3'
-  APP_NAME: ArgonScanner
+  APP_NAME: Scankel
 
 jobs:
   determine-version:
@@ -71,7 +71,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: argonscanner-android
+          name: scankel-android
           path: dist/*.apk
 
   build-windows:
@@ -106,13 +106,13 @@ jobs:
           $ver = "${{ needs.determine-version.outputs.version }}"
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-          & $iscc "/DMyAppVersion=$ver" "packaging\windows\argonscanner.iss"
+          & $iscc "/DMyAppVersion=$ver" "packaging\windows\scankel.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "dist\ArgonScanner-$ver-windows-x64-portable.zip" -Force
+          Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "dist\Scankel-$ver-windows-x64-portable.zip" -Force
 
       - uses: actions/upload-artifact@v4
         with:
-          name: argonscanner-windows
+          name: scankel-windows
           path: |
             dist/*.exe
             dist/*.zip
@@ -157,7 +157,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: argonscanner-linux
+          name: scankel-linux
           path: |
             dist/*.AppImage
             dist/*.tar.gz
@@ -178,19 +178,19 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.determine-version.outputs.tag }}
-          name: ArgonScanner ${{ needs.determine-version.outputs.version }}
+          name: Scankel ${{ needs.determine-version.outputs.version }}
           prerelease: ${{ needs.determine-version.outputs.is_tag != 'true' }}
           generate_release_notes: true
           make_latest: ${{ needs.determine-version.outputs.is_tag == 'true' && 'true' || 'false' }}
           body: |
-            ## ArgonScanner ${{ needs.determine-version.outputs.version }}
-            Built by **ArgonForge AI** — 100% Free, Open-Source & Offline.
+            ## Scankel ${{ needs.determine-version.outputs.version }}
+            Built by **Kosmoric** — 100% Free, Open-Source & Offline.
             - Zero ads · Zero watermarks · Zero accounts · Zero cloud dependencies.
 
             ### Downloads
-            - **Android:** `ArgonScanner-*-android.apk`
-            - **Windows:** `ArgonScanner-*-windows-x64-setup.exe` (installer) or `*-portable.zip`
-            - **Linux:** `ArgonScanner-*-x86_64.AppImage` or `*-linux-x64.tar.gz`
+            - **Android:** `Scankel-*-android.apk`
+            - **Windows:** `Scankel-*-windows-x64-setup.exe` (installer) or `*-portable.zip`
+            - **Linux:** `Scankel-*-x86_64.AppImage` or `*-linux-x64.tar.gz`
 
             > **Desktop Offline OCR:** Install `tesseract-ocr` (`tesseract-ocr-eng`, plus optional `tesseract-ocr-ara` / `tesseract-ocr-kur`) on Linux/Windows for offline OCR, or Windows uses the built-in Windows Media OCR fallback automatically.
           files: |

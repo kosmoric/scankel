@@ -209,7 +209,7 @@ class _TimestampToolScreenState extends State<TimestampToolScreen> {
                   const SizedBox(height: 8),
                   Row(
                     children: [
-                      for (final col in [0xFFFFFFFF, 0xFFFFD60A, 0xFFA855F7])
+                      for (final col in [0xFFFFFFFF, 0xFFFFD60A, 0xFF000000])
                         Padding(
                           padding: const EdgeInsets.only(right: 10),
                           child: InkWell(

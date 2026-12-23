@@ -160,7 +160,7 @@ class _IdCardFlowScreenState extends State<IdCardFlowScreen> {
           padding: const EdgeInsets.all(20),
           children: [
             Text(
-              'Scan or import both sides of an ID card. ArgonScanner automatically '
+              'Scan or import both sides of an ID card. Scankel automatically '
               'places front and back onto a single A4 PDF page at true ID-1 scale '
               '(${AppConstants.idCardWidthMm} × ${AppConstants.idCardHeightMm} mm).',
               style: TextStyle(

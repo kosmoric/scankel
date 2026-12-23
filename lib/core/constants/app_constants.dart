@@ -1,14 +1,14 @@
-/// Core application constants and branding metadata for ArgonScanner.
+/// Core application constants and branding metadata for Scankel.
 class AppConstants {
   AppConstants._();
 
-  static const String appName = 'ArgonScanner';
-  static const String organization = 'ArgonForge AI';
+  static const String appName = 'Scankel';
+  static const String organization = 'Kosmoric';
   static const String appVersion = '1.0.0';
   static const String aboutTagline =
-      'Built by ArgonForge AI — Free, Open-Source & Offline';
+      'Built by Kosmoric — Free, Open-Source & Offline';
   static const String websiteUrl = 'https://argon-forge.pages.dev';
-  static const String githubUrl = 'https://github.com/argonforgeai/argonscanner';
+  static const String githubUrl = 'https://github.com/kosmoric/scankel';
   static const String licenseName = 'MIT License';
 
   /// Physical A4 dimensions in PDF points (72 pt / inch).
