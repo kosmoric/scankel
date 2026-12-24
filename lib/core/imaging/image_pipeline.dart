@@ -8,7 +8,24 @@ import '../models/filter_params.dart';
 import 'annotation_baker.dart';
 import 'edge_detector.dart';
 import 'image_filters.dart';
+import 'native_fast_image.dart';
 import 'perspective_transformer.dart';
+
+/// Fast single-pass bundle for [CaptureReviewScreen] so we decode a captured
+/// page only ONCE instead of spawning 7 separate isolates.
+class ReviewBundle {
+  final Uint8List warpedBaseJpg;
+  final Uint8List previewJpg;
+  final Map<DocumentFilter, Uint8List> thumbnails;
+  final QuadPoints detectedQuad;
+
+  const ReviewBundle({
+    required this.warpedBaseJpg,
+    required this.previewJpg,
+    required this.thumbnails,
+    this.detectedQuad = QuadPoints.full,
+  });
+}
 
 /// Output bundle returned after rendering a scanned page.
 class RenderedPageResult {
@@ -41,27 +58,127 @@ class ImagePipeline {
   ImagePipeline._();
 
   /// Normalizes EXIF orientation and converts any JPG/PNG/WebP/BMP into upright JPEG bytes.
-  static Future<Uint8List> normalizeImportedImage(Uint8List rawBytes) {
+  static Future<Uint8List> normalizeImportedImage(Uint8List rawBytes) async {
+    final nativeBytes = await NativeFastImage.normalizeImage(bytes: rawBytes);
+    if (nativeBytes != null) return nativeBytes;
     return Isolate.run(() {
       final decoded = img.decodeImage(rawBytes);
       if (decoded == null) {
         throw const FormatException('Unsupported or corrupted image file.');
       }
       final upright = img.bakeOrientation(decoded);
-      // Cap extreme dimensions only if above 4096px to keep memory safe on mobile devices.
       final maxSide = math.max(upright.width, upright.height);
-      final sized = maxSide > 4096
+      final sized = maxSide > 2200
           ? (upright.width >= upright.height
-              ? img.copyResize(upright, width: 4096, interpolation: img.Interpolation.linear)
-              : img.copyResize(upright, height: 4096, interpolation: img.Interpolation.linear))
+              ? img.copyResize(upright, width: 2200, interpolation: img.Interpolation.linear)
+              : img.copyResize(upright, height: 2200, interpolation: img.Interpolation.linear))
           : upright;
-      return Uint8List.fromList(img.encodeJpg(sized, quality: 94));
+      return Uint8List.fromList(img.encodeJpg(sized, quality: 90));
     });
   }
 
-  /// Runs smart document edge detection off the UI thread.
+  /// Runs pure-Dart multi-channel document edge detection off the UI thread.
+  /// (On Android, primary scanning uses Google ML Kit Document Scanner.)
   static Future<EdgeDetectionResult> detectEdges(Uint8List imageBytes) {
     return Isolate.run(() => EdgeDetector.detectFromBytes(imageBytes));
+  }
+
+  /// Decodes a captured page **once** in a background isolate and returns:
+  /// - `warpedBaseJpg` (deskewed unfiltered base, capped at `previewMaxDim`)
+  /// - `previewJpg` (filtered preview for `initialParams`)
+  /// - `thumbnails` (all requested filter strip thumbnails at `thumbMaxDim`)
+  static Future<ReviewBundle> prepareReviewBundle({
+    required Uint8List originalBytes,
+    required QuadPoints cropQuad,
+    required FilterParams initialParams,
+    required List<DocumentFilter> filterOrder,
+    bool autoDetectQuad = false,
+    int previewMaxDim = 1080,
+    int thumbMaxDim = 160,
+  }) async {
+    if (initialParams.brightness.abs() < 0.01 &&
+        initialParams.contrast.abs() < 0.01 &&
+        initialParams.sharpness < 0.5) {
+      final native = await NativeFastImage.prepareReviewBundle(
+        bytes: originalBytes,
+        initialFilter: initialParams.filter,
+        quarterTurns: initialParams.quarterTurns,
+        filterOrder: filterOrder,
+        quad: cropQuad.isFullFrame ? null : cropQuad,
+        autoDetectQuad: autoDetectQuad && cropQuad.isFullFrame,
+        previewMaxDim: previewMaxDim,
+        thumbMaxDim: thumbMaxDim,
+      );
+      if (native != null) {
+        return ReviewBundle(
+          warpedBaseJpg: native.warpedBaseJpg,
+          previewJpg: native.previewJpg,
+          thumbnails: native.thumbnails,
+          detectedQuad: native.detectedQuad,
+        );
+      }
+    }
+
+    final quadJson = cropQuad.toJson();
+    final filterJson = initialParams.toJson();
+    final filterNames = filterOrder.map((f) => f.name).toList();
+
+    return Isolate.run(() {
+      final decoded = img.decodeImage(originalBytes);
+      if (decoded == null) {
+        return ReviewBundle(
+          warpedBaseJpg: originalBytes,
+          previewJpg: originalBytes,
+          thumbnails: {for (final f in filterOrder) f: originalBytes},
+        );
+      }
+
+      var base = img.bakeOrientation(decoded);
+      final quad = QuadPoints.fromJson(quadJson);
+      if (!quad.isFullFrame) {
+        base = PerspectiveTransformer.warpQuad(
+          base,
+          quad,
+          maxOutputDim: previewMaxDim,
+        );
+      } else {
+        final maxSide = math.max(base.width, base.height);
+        if (maxSide > previewMaxDim) {
+          base = base.width >= base.height
+              ? img.copyResize(base, width: previewMaxDim, interpolation: img.Interpolation.linear)
+              : img.copyResize(base, height: previewMaxDim, interpolation: img.Interpolation.linear);
+        }
+      }
+
+      final fp = FilterParams.fromJson(filterJson);
+      final baseJpg = quad.isFullFrame && math.max(decoded.width, decoded.height) <= previewMaxDim
+          ? originalBytes
+          : Uint8List.fromList(img.encodeJpg(base, quality: 84));
+
+      final previewImg = fp.filter == DocumentFilter.original && fp.quarterTurns % 4 == 0
+          ? base
+          : ImageFilters.apply(base, fp);
+      final previewJpg = identical(previewImg, base)
+          ? baseJpg
+          : Uint8List.fromList(img.encodeJpg(previewImg, quality: 82));
+
+      final thumbBase = _makeThumbnail(base, thumbMaxDim);
+      final thumbs = <DocumentFilter, Uint8List>{};
+      for (final name in filterNames) {
+        final f = DocumentFilter.values.firstWhere((e) => e.name == name);
+        final rendered = ImageFilters.apply(
+          thumbBase,
+          FilterParams(filter: f, quarterTurns: fp.quarterTurns),
+        );
+        thumbs[f] = Uint8List.fromList(img.encodeJpg(rendered, quality: 72));
+      }
+
+      return ReviewBundle(
+        warpedBaseJpg: baseJpg,
+        previewJpg: previewJpg,
+        thumbnails: thumbs,
+      );
+    });
   }
 
   /// Full render: crop/deskew -> filter + sliders + rotate -> bake annotations -> JPEG + thumbnail.
@@ -71,9 +188,9 @@ class ImagePipeline {
     required FilterParams filterParams,
     PageAnnotations annotations = const PageAnnotations(),
     Map<String, Uint8List> signaturePngBytes = const {},
-    int maxOutputDim = 3000,
+    int maxOutputDim = 2200,
     double? forcedAspectRatio,
-    int jpegQuality = 92,
+    int jpegQuality = 90,
   }) {
     final quadJson = cropQuad.toJson();
     final filterJson = filterParams.toJson();
@@ -126,7 +243,19 @@ class ImagePipeline {
     required Uint8List croppedBaseBytes,
     required FilterParams filterParams,
     int maxDim = AppConstants.previewMaxDim,
-  }) {
+  }) async {
+    if (filterParams.brightness.abs() < 0.01 &&
+        filterParams.contrast.abs() < 0.01 &&
+        filterParams.sharpness < 0.5) {
+      final nativeBytes = await NativeFastImage.filterImage(
+        bytes: croppedBaseBytes,
+        filter: filterParams.filter,
+        quarterTurns: filterParams.quarterTurns,
+        maxDim: maxDim,
+        jpegQuality: 84,
+      );
+      if (nativeBytes != null) return nativeBytes;
+    }
     final filterJson = filterParams.toJson();
     return Isolate.run(() {
       final decoded = img.decodeImage(croppedBaseBytes);

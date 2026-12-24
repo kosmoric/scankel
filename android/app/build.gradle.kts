@@ -22,6 +22,10 @@ android {
         versionName = flutter.versionName
     }
 
+    androidResources {
+        noCompress += listOf("tflite", "onnx")
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.
@@ -52,6 +56,8 @@ kotlin {
 
 dependencies {
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
+    implementation("com.google.ai.edge.litert:litert:1.4.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
 }
 
 flutter {

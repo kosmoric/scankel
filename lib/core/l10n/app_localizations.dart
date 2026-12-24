@@ -265,6 +265,13 @@ class AppLocalizations {
   String get tabConvert => t('tabConvert');
   String get tabEdit => t('tabEdit');
   String get tabUtilities => t('tabUtilities');
+  String get singleMode => t('singleMode');
+  String get batchMode => t('batchMode');
+  String get compareLabel => t('compareLabel');
+  String get retake => t('retake');
+  String get enhancing => t('enhancing');
+  String get reviewTitle => t('reviewTitle');
+  String get edit => t('edit');
 
   static const Map<String, String> _en = {
     'allDocuments': 'All Documents',
@@ -478,6 +485,13 @@ class AppLocalizations {
     'createQr': 'Create QR',
     'noQrFound': 'No QR code detected in this image.',
     'signDocument': 'Sign a Document',
+    'singleMode': 'Single',
+    'batchMode': 'Batch',
+    'compareLabel': 'Compare',
+    'retake': 'Retake',
+    'enhancing': 'Enhancing…',
+    'reviewTitle': 'Review',
+    'edit': 'Edit',
   };
 
   static const Map<String, String> _ar = {
@@ -691,6 +705,13 @@ class AppLocalizations {
     'createQr': 'إنشاء QR',
     'noQrFound': 'لم يتم العثور على رمز QR في هذه الصورة.',
     'signDocument': 'توقيع مستند',
+    'singleMode': 'مفرد',
+    'batchMode': 'دفعي',
+    'compareLabel': 'مقارنة',
+    'retake': 'إعادة',
+    'enhancing': 'جارٍ التحسين…',
+    'reviewTitle': 'مراجعة',
+    'edit': 'تعديل',
   };
 
   static const Map<String, String> _ckb = {
@@ -905,6 +926,13 @@ class AppLocalizations {
     'createQr': 'دروستکردنی QR',
     'noQrFound': 'هیچ کۆدی QR لەم وێنەیەدا نەدۆزرایەوە.',
     'signDocument': 'واژۆکردنی بەڵگەنامە',
+    'singleMode': 'تاک',
+    'batchMode': 'بەکۆمەڵ',
+    'compareLabel': 'بەراورد',
+    'retake': 'دووبارە',
+    'enhancing': 'باشتر دەکرێت…',
+    'reviewTitle': 'پێداچوونەوە',
+    'edit': 'دەستکاری',
   };
 }
 

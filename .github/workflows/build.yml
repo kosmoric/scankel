@@ -61,13 +61,17 @@ jobs:
           flutter analyze --no-fatal-infos
           flutter test
 
-      - name: Build Android APK
-        run: flutter build apk --release
+      - name: Build Android APK (split per ABI)
+        run: flutter build apk --release --split-per-abi
 
-      - name: Rename APK artifact
+      - name: Rename APK artifacts
         run: |
           mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-release.apk "dist/${APP_NAME}-${{ needs.determine-version.outputs.version }}-android.apk"
+          VER="${{ needs.determine-version.outputs.version }}"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            cp "build/app/outputs/flutter-apk/app-${abi}-release.apk" "dist/${APP_NAME}-${VER}-android-${abi}.apk"
+          done
+          ls -lh dist/*.apk
 
       - uses: actions/upload-artifact@v4
         with:
@@ -188,7 +192,7 @@ jobs:
             - Zero ads · Zero watermarks · Zero accounts · Zero cloud dependencies.
 
             ### Downloads
-            - **Android:** `Scankel-*-android.apk`
+            - **Android:** `Scankel-*-android-arm64-v8a.apk` (recommended for most modern phones), `armeabi-v7a`, or `x86_64`
             - **Windows:** `Scankel-*-windows-x64-setup.exe` (installer) or `*-portable.zip`
             - **Linux:** `Scankel-*-x86_64.AppImage` or `*-linux-x64.tar.gz`
 

@@ -5,9 +5,12 @@ import 'package:camera/camera.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../../core/imaging/edge_detector.dart';
+import '../../core/imaging/native_fast_image.dart';
 import '../../core/l10n/app_localizations.dart';
 import '../../core/models/document_model.dart';
+import '../../core/models/filter_params.dart';
 import '../../ui/theme/app_theme.dart';
+import 'capture_review_screen.dart';
 
 /// Live camera scanner supporting:
 /// - Android: Live preview, flash toggle, real-time edge overlay, auto-capture, batch queue
@@ -26,12 +29,18 @@ class CameraScanScreen extends StatefulWidget {
   /// Optional diagnostic banner shown when falling back from Smart AI Scan.
   final String? noticeMessage;
 
+  /// When true, pushes [CaptureReviewScreen] directly on top of the camera
+  /// (opaque `#0A0A0A` route, zero Home-screen flash or flicker) and pops back
+  /// with a [CaptureReviewResult] when the user approves.
+  final bool openReviewDirectly;
+
   const CameraScanScreen({
     super.key,
     this.singleShot = false,
     this.promptLabel,
     this.initialAutoCapture = false,
     this.noticeMessage,
+    this.openReviewDirectly = false,
   });
 
   @override
@@ -47,6 +56,7 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
 
   FlashMode _flashMode = FlashMode.off;
   bool _autoCapture = false;
+  bool _batchMode = false;
   final List<Uint8List> _batch = [];
 
   // Live edge detection, motion guard, EMA smoothing & auto-capture state
@@ -59,8 +69,6 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
   bool _analyzingFrame = false;
   DateTime _lastFrameTime = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastAutoShot = DateTime.fromMillisecondsSinceEpoch(0);
-  static const Duration _autoCaptureHoldDuration = Duration(milliseconds: 1200);
-  static const double _autoCaptureMinConfidence = 0.62;
   static const double _autoCaptureMaxCornerDelta = 0.022;
   static const double _maxMotionDiff = 8.0;
   static const int _maxMissedGraceFrames = 2;
@@ -123,8 +131,10 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
         _initializing = false;
       });
 
-      // Enable live edge stream only when user enables auto-capture (off by default).
-      if (Platform.isAndroid && _autoCapture) {
+      // Always warm up native LiteRT DocCornerNet and run live corner tracking
+      // on Android (~8–15ms per frame). Auto-capture stays gated on _autoCapture.
+      if (Platform.isAndroid) {
+        unawaited(NativeFastImage.warmupDetector());
         _startImageStream(ctrl);
       }
     } catch (e) {
@@ -167,17 +177,21 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
   }
 
   void _startImageStream(CameraController ctrl) {
+    if (ctrl.value.isStreamingImages) return;
     try {
       ctrl.startImageStream((CameraImage frame) {
-        if (!_autoCapture || _capturing || _analyzingFrame) return;
+        if (_capturing || _analyzingFrame) return;
         final now = DateTime.now();
-        if (now.difference(_lastFrameTime).inMilliseconds < 220) return;
-        if (now.difference(_lastAutoShot).inMilliseconds < 2500) return;
+        if (now.difference(_lastFrameTime).inMilliseconds < 110) return;
+        if (_autoCapture &&
+            now.difference(_lastAutoShot).inMilliseconds < 2200) {
+          return;
+        }
         _lastFrameTime = now;
         _analyzingFrame = true;
 
-        try {
-          final yPlane = frame.planes.first;
+        final yPlane = frame.planes.first;
+        if (_autoCapture) {
           final currSample = _sampleLumaGrid(
             yPlane.bytes,
             frame.width,
@@ -186,24 +200,27 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
           );
           final prevSample = _prevLumaSample;
           _prevLumaSample = currSample;
-          final isMoving =
-              prevSample != null && _meanMotionDiff(prevSample, currSample) > _maxMotionDiff;
-
+          final isMoving = prevSample != null &&
+              _meanMotionDiff(prevSample, currSample) > _maxMotionDiff;
           if (isMoving) {
             _resetStability();
             _missedFrames++;
-            if (_missedFrames > _maxMissedGraceFrames && _smoothedQuad != null && mounted) {
+            if (_missedFrames > _maxMissedGraceFrames &&
+                _smoothedQuad != null &&
+                mounted) {
               setState(() => _smoothedQuad = null);
             }
+            _analyzingFrame = false;
             return;
           }
+        }
 
-          final sensorTurns = (ctrl.description.sensorOrientation ~/ 90) % 4;
-          final EdgeDetectionResult result;
-          if (frame.planes.length >= 3) {
-            final uPlane = frame.planes[1];
-            final vPlane = frame.planes[2];
-            result = EdgeDetector.detectFromYuv420(
+        final sensorTurns = (ctrl.description.sensorOrientation ~/ 90) % 4;
+        if (frame.planes.length >= 3 && NativeFastImage.isSupported) {
+          final uPlane = frame.planes[1];
+          final vPlane = frame.planes[2];
+          unawaited(
+            NativeFastImage.detectCornersYuv(
               yBytes: yPlane.bytes,
               uBytes: uPlane.bytes,
               vBytes: vPlane.bytes,
@@ -213,62 +230,61 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
               uvRowStride: uPlane.bytesPerRow,
               uvPixelStride: uPlane.bytesPerPixel ?? 1,
               rotationQuarterTurns: sensorTurns,
-            );
-          } else {
-            result = EdgeDetector.detectFromLumaPlane(
-              yBytes: yPlane.bytes,
-              width: frame.width,
-              height: frame.height,
-              rowStride: yPlane.bytesPerRow,
-              rotationQuarterTurns: sensorTurns,
-            );
-          }
+            ).then((res) {
+              if (!mounted || _capturing) return;
+              if (res != null && res.foundDocument && res.confidence >= 0.80) {
+                _missedFrames = 0;
+                final nextSmoothed = (_smoothedQuad != null &&
+                        EdgeDetector.maxCornerDistance(
+                                _smoothedQuad!, res.quad) <
+                            0.22)
+                    ? EdgeDetector.smoothQuad(
+                        _smoothedQuad!, res.quad, alpha: 0.42)
+                    : res.quad;
 
-          if (!mounted) return;
+                if (_autoCapture && res.confidence >= 0.86) {
+                  if (_lastStableQuad != null &&
+                      EdgeDetector.isQuadStable(
+                        _lastStableQuad!,
+                        nextSmoothed,
+                        maxCornerDelta: _autoCaptureMaxCornerDelta,
+                      )) {
+                    _stableSince ??= DateTime.now();
+                    final elapsedMs = DateTime.now()
+                        .difference(_stableSince!)
+                        .inMilliseconds;
+                    _holdProgress =
+                        (elapsedMs / 900).clamp(0.0, 1.0);
+                  } else {
+                    _lastStableQuad = nextSmoothed;
+                    _stableSince = DateTime.now();
+                    _holdProgress = 0.0;
+                  }
+                } else {
+                  _holdProgress = 0.0;
+                }
 
-          if (result.foundDocument && result.confidence >= _autoCaptureMinConfidence) {
-            _missedFrames = 0;
-            final nextSmoothed = (_smoothedQuad != null &&
-                    EdgeDetector.maxCornerDistance(_smoothedQuad!, result.quad) <
-                        0.16)
-                ? EdgeDetector.smoothQuad(_smoothedQuad!, result.quad, alpha: 0.30)
-                : result.quad;
-
-            if (_lastStableQuad != null &&
-                EdgeDetector.isQuadStable(
-                  _lastStableQuad!,
-                  nextSmoothed,
-                  maxCornerDelta: _autoCaptureMaxCornerDelta,
-                )) {
-              _stableSince ??= now;
-              final elapsedMs = now.difference(_stableSince!).inMilliseconds;
-              _holdProgress =
-                  (elapsedMs / _autoCaptureHoldDuration.inMilliseconds).clamp(0.0, 1.0);
-            } else {
-              _lastStableQuad = nextSmoothed;
-              _stableSince = now;
-              _holdProgress = 0.0;
-            }
-
-            setState(() => _smoothedQuad = nextSmoothed);
-
-            if (_holdProgress >= 1.0) {
-              _resetStability();
-              _lastAutoShot = DateTime.now();
-              unawaited(_capturePhoto());
-            }
-          } else {
-            _resetStability();
-            _missedFrames++;
-            if (_missedFrames > _maxMissedGraceFrames && _smoothedQuad != null) {
-              setState(() => _smoothedQuad = null);
-            }
-          }
-        } catch (_) {
-          // Safely ignore transient camera frame decode issues.
-        } finally {
-          _analyzingFrame = false;
+                setState(() => _smoothedQuad = nextSmoothed);
+                if (_autoCapture && _holdProgress >= 1.0) {
+                  _resetStability();
+                  _lastAutoShot = DateTime.now();
+                  unawaited(_capturePhoto());
+                }
+              } else {
+                _resetStability();
+                _missedFrames++;
+                if (_missedFrames > _maxMissedGraceFrames &&
+                    _smoothedQuad != null) {
+                  setState(() => _smoothedQuad = null);
+                }
+              }
+            }).whenComplete(() {
+              _analyzingFrame = false;
+            }),
+          );
+          return;
         }
+        _analyzingFrame = false;
       });
     } catch (_) {}
   }
@@ -287,6 +303,39 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
     } catch (_) {}
   }
 
+  Future<void> _openReviewOverlay(List<Uint8List> pages) async {
+    final reviewed = await Navigator.of(context).push<CaptureReviewResult>(
+      PageRouteBuilder<CaptureReviewResult>(
+        opaque: true,
+        transitionDuration: const Duration(milliseconds: 140),
+        reverseTransitionDuration: const Duration(milliseconds: 140),
+        pageBuilder: (_, _, _) => ColoredBox(
+          color: const Color(0xFF0A0A0A),
+          child: CaptureReviewScreen(
+            pages: pages,
+            initialQuads: List<QuadPoints>.filled(pages.length, QuadPoints.full),
+            initialFilter: DocumentFilter.magicColor,
+            autoDetectQuad: true,
+          ),
+        ),
+        transitionsBuilder: (_, animation, _, child) => FadeTransition(
+          opacity: animation,
+          child: child,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (reviewed != null) {
+      Navigator.of(context).pop<CaptureReviewResult>(reviewed);
+      return;
+    }
+    // User tapped Retake -> resume live camera right here with ZERO Home flash!
+    final ctrl = _controller;
+    if (ctrl != null && Platform.isAndroid && !ctrl.value.isStreamingImages) {
+      _startImageStream(ctrl);
+    }
+  }
+
   Future<void> _capturePhoto() async {
     final ctrl = _controller;
     if (ctrl == null || _capturing || !ctrl.value.isInitialized) return;
@@ -299,8 +348,12 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
       final bytes = await xfile.readAsBytes();
       if (!mounted) return;
 
-      if (widget.singleShot) {
-        Navigator.of(context).pop<List<Uint8List>>([bytes]);
+      if (widget.singleShot || !_batchMode) {
+        if (widget.openReviewDirectly) {
+          await _openReviewOverlay([bytes]);
+        } else {
+          Navigator.of(context).pop<List<Uint8List>>([bytes]);
+        }
         return;
       }
 
@@ -312,7 +365,7 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
         _resetStability();
       });
 
-      if (Platform.isAndroid && _autoCapture && mounted) {
+      if (Platform.isAndroid && mounted) {
         _startImageStream(ctrl);
       }
     } catch (e) {
@@ -350,12 +403,22 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
     }
   }
 
-  void _finishBatch() {
+  Future<void> _finishBatch() async {
     if (_batch.isEmpty) {
       Navigator.of(context).pop();
       return;
     }
-    Navigator.of(context).pop<List<Uint8List>>(List<Uint8List>.from(_batch));
+    final pages = List<Uint8List>.from(_batch);
+    if (widget.openReviewDirectly) {
+      final ctrl = _controller;
+      if (ctrl != null && ctrl.value.isStreamingImages) {
+        await ctrl.stopImageStream();
+      }
+      if (!mounted) return;
+      await _openReviewOverlay(pages);
+      return;
+    }
+    Navigator.of(context).pop<List<Uint8List>>(pages);
   }
 
   @override
@@ -384,6 +447,10 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
+        leading: IconButton(
+          icon: const Icon(Icons.close_rounded, size: 26),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
         title: Text(widget.promptLabel ?? l10n.scan),
         actions: [
           if (Platform.isAndroid && _controller != null) ...[
@@ -398,24 +465,18 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
                 _autoCapture
                     ? Icons.center_focus_strong
                     : Icons.center_focus_weak_outlined,
-                color: _autoCapture ? AppTheme.brandVioletHighlight : Colors.white54,
+                color: _autoCapture ? Colors.white : Colors.white54,
               ),
               onPressed: () {
                 final next = !_autoCapture;
                 setState(() {
                   _autoCapture = next;
-                  _smoothedQuad = null;
-                  _missedFrames = 0;
                   _prevLumaSample = null;
                   _resetStability();
                 });
                 final ctrl = _controller;
-                if (ctrl != null && Platform.isAndroid) {
-                  if (next && !ctrl.value.isStreamingImages) {
-                    _startImageStream(ctrl);
-                  } else if (!next && ctrl.value.isStreamingImages) {
-                    ctrl.stopImageStream().catchError((_) {});
-                  }
+                if (ctrl != null && Platform.isAndroid && !ctrl.value.isStreamingImages) {
+                  _startImageStream(ctrl);
                 }
               },
             ),
@@ -516,7 +577,7 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
                                       color: AppTheme.darkPanel.withAlpha(230),
                                       borderRadius: BorderRadius.circular(14),
                                       border: Border.all(
-                                        color: AppTheme.brandViolet.withAlpha(140),
+                                        color: Colors.white.withAlpha(110),
                                       ),
                                     ),
                                     child: Text(
@@ -607,18 +668,70 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
                     ),
                     const SizedBox(height: 12),
                   ],
+                  // Floating Single | Batch pill switcher
+                  if (!widget.singleShot) ...[
+                    Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1A1A1D),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: const Color(0xFF2E2E33)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (final (isBatch, label) in [
+                            (false, l10n.singleMode),
+                            (true, l10n.batchMode),
+                          ])
+                            GestureDetector(
+                              onTap: () => setState(() => _batchMode = isBatch),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 160),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _batchMode == isBatch
+                                      ? Colors.white
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                child: Text(
+                                  label,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: _batchMode == isBatch
+                                        ? Colors.black
+                                        : Colors.white70,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       SizedBox(
-                        width: 84,
-                        child: Text(
-                          _autoCapture && Platform.isAndroid ? 'AUTO' : 'MANUAL',
-                          style: const TextStyle(
-                            color: Colors.white60,
-                            fontSize: 12,
-                            letterSpacing: 1.0,
-                            fontWeight: FontWeight.w600,
+                        width: 92,
+                        child: TextButton.icon(
+                          style: TextButton.styleFrom(
+                            foregroundColor: Colors.white70,
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                          ),
+                          onPressed: _pickFromGallery,
+                          icon: const Icon(Icons.photo_library_outlined, size: 20),
+                          label: Text(
+                            l10n.importFiles,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11.5),
                           ),
                         ),
                       ),
@@ -655,7 +768,7 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
                         ),
                       ),
                       SizedBox(
-                        width: 84,
+                        width: 92,
                         child: !widget.singleShot && _batch.isNotEmpty
                             ? Align(
                                 alignment: Alignment.centerRight,
@@ -670,7 +783,52 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
                                   child: Text('${l10n.done} (${_batch.length})'),
                                 ),
                               )
-                            : const SizedBox.shrink(),
+                            : Align(
+                                alignment: Alignment.centerRight,
+                                child: GestureDetector(
+                                  onTap: () {
+                                    if (!Platform.isAndroid) return;
+                                    final next = !_autoCapture;
+                                    setState(() {
+                                      _autoCapture = next;
+                                      _prevLumaSample = null;
+                                      _resetStability();
+                                    });
+                                    final ctrl = _controller;
+                                    if (ctrl != null && !ctrl.value.isStreamingImages) {
+                                      _startImageStream(ctrl);
+                                    }
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: _autoCapture && Platform.isAndroid
+                                          ? Colors.white
+                                          : const Color(0xFF1F1F23),
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                        color: _autoCapture && Platform.isAndroid
+                                            ? Colors.white
+                                            : const Color(0xFF34343A),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      _autoCapture && Platform.isAndroid
+                                          ? 'AUTO'
+                                          : 'MANUAL',
+                                      style: TextStyle(
+                                        color: _autoCapture && Platform.isAndroid
+                                            ? Colors.black
+                                            : Colors.white70,
+                                        fontSize: 10.5,
+                                        letterSpacing: 0.6,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                       ),
                     ],
                   ),
@@ -714,20 +872,19 @@ class _LiveQuadPainter extends CustomPainter {
     canvas.drawPath(
       path,
       Paint()
-        ..color = AppTheme.brandViolet.withAlpha((40 + progress * 55).round()),
+        ..color = Colors.white.withAlpha((28 + progress * 48).round()),
     );
     canvas.drawPath(
       path,
       Paint()
-        ..color = progress > 0.25 ? AppTheme.brandVioletHighlight : Colors.white
+        ..color = Colors.white
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2.4 + progress * 1.4
         ..strokeJoin = StrokeJoin.round,
     );
 
     // Draw subtle corner anchor dots for crisp visual feedback.
-    final dotColor =
-        progress > 0.25 ? AppTheme.brandVioletHighlight : Colors.white;
+    const dotColor = Colors.white;
     for (final pt in pts) {
       canvas.drawCircle(pt, 5.0, Paint()..color = dotColor);
     }

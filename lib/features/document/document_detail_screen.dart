@@ -246,6 +246,259 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
     }
   }
 
+  Future<void> _showDocMoreSheet(
+    AppController ctrl,
+    ScannedDocument doc,
+    ScannedPage page,
+    AppLocalizations l10n,
+  ) async {
+    final cs = Theme.of(context).colorScheme;
+    final thumbFile = File(ctrl.paths.thumbnailPath(doc.pages.first.thumbnailFile));
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Document header card with thumbnail & inline rename icon
+              Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: thumbFile.existsSync()
+                        ? Image.file(thumbFile, width: 48, height: 60, fit: BoxFit.cover)
+                        : Container(
+                            width: 48,
+                            height: 60,
+                            color: cs.surfaceContainerHighest,
+                            child: const Icon(Icons.description_outlined),
+                          ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          doc.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          '${doc.pages.length} ${l10n.pages}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: cs.onSurface.withAlpha(155),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: l10n.rename,
+                    icon: const Icon(Icons.edit_outlined, size: 20),
+                    onPressed: () => Navigator.of(ctx).pop('rename'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              // Quick circle actions (CamScanner-style)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  _SheetCircleAction(
+                    icon: Icons.add_a_photo_outlined,
+                    label: l10n.addPage,
+                    onTap: () => Navigator.of(ctx).pop('add'),
+                  ),
+                  _SheetCircleAction(
+                    icon: Icons.grid_view_outlined,
+                    label: l10n.managePages,
+                    onTap: () => Navigator.of(ctx).pop('grid'),
+                  ),
+                  _SheetCircleAction(
+                    icon: Icons.picture_as_pdf_outlined,
+                    label: l10n.pdf,
+                    onTap: () => Navigator.of(ctx).pop('export'),
+                  ),
+                  _SheetCircleAction(
+                    icon: Icons.delete_outline,
+                    label: l10n.moveToTrash,
+                    destructive: true,
+                    onTap: () => Navigator.of(ctx).pop('trash'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Divider(color: cs.outline.withAlpha(80)),
+              const SizedBox(height: 8),
+              // Secondary page actions grid
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  _ActionChipButton(
+                    icon: Icons.crop_outlined,
+                    label: l10n.crop,
+                    onTap: () => Navigator.of(ctx).pop('crop'),
+                  ),
+                  _ActionChipButton(
+                    icon: Icons.tune,
+                    label: l10n.enhance,
+                    onTap: () => Navigator.of(ctx).pop('filter'),
+                  ),
+                  _ActionChipButton(
+                    icon: Icons.text_snippet_outlined,
+                    label: l10n.ocr,
+                    onTap: () => Navigator.of(ctx).pop('ocr'),
+                  ),
+                  _ActionChipButton(
+                    icon: Icons.rotate_right,
+                    label: l10n.rotate,
+                    onTap: () => Navigator.of(ctx).pop('rotate'),
+                  ),
+                  _ActionChipButton(
+                    icon: Icons.delete_sweep_outlined,
+                    label: l10n.delete,
+                    onTap: () => Navigator.of(ctx).pop('deletePage'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (action == null || !mounted) return;
+    switch (action) {
+      case 'add':
+        await _addPages(ctrl, doc);
+      case 'grid':
+        setState(() {
+          _manageGridMode = !_manageGridMode;
+          _selectedPageIds.clear();
+        });
+      case 'export':
+        if (mounted) ExportSheet.show(context, doc);
+      case 'rename':
+        final name = await showTextPromptDialog(
+          context,
+          title: l10n.rename,
+          initialValue: doc.title,
+          confirmLabel: l10n.save,
+          cancelLabel: l10n.cancel,
+        );
+        if (name != null) await ctrl.renameDocument(doc.id, name);
+      case 'crop':
+        await _editCrop(ctrl, doc, page);
+      case 'filter':
+        await _editFilter(ctrl, doc, page);
+      case 'ocr':
+        if (mounted) {
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => OcrViewerScreen(
+                documentId: doc.id,
+                pageId: page.id,
+                initialText: page.ocrText,
+              ),
+            ),
+          );
+        }
+      case 'rotate':
+        await _rotate90(ctrl, doc, page);
+      case 'deletePage':
+        await _deleteCurrentPage(ctrl, doc, page);
+      case 'trash':
+        await ctrl.moveToTrash(doc.id);
+        if (mounted) Navigator.of(this.context).pop();
+    }
+  }
+
+  Future<void> _showPageEditSheet(
+    AppController ctrl,
+    ScannedDocument doc,
+    ScannedPage page,
+    AppLocalizations l10n,
+  ) async {
+    final cs = Theme.of(context).colorScheme;
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  _ActionChipButton(
+                    icon: Icons.crop_outlined,
+                    label: l10n.crop,
+                    onTap: () => Navigator.of(ctx).pop('crop'),
+                  ),
+                  _ActionChipButton(
+                    icon: Icons.tune,
+                    label: l10n.enhance,
+                    onTap: () => Navigator.of(ctx).pop('filter'),
+                  ),
+                  _ActionChipButton(
+                    icon: Icons.rotate_right,
+                    label: l10n.rotate,
+                    onTap: () => Navigator.of(ctx).pop('rotate'),
+                  ),
+                  _ActionChipButton(
+                    icon: Icons.draw_outlined,
+                    label: l10n.annotate,
+                    onTap: () => Navigator.of(ctx).pop('annotate'),
+                  ),
+                  _ActionChipButton(
+                    icon: Icons.delete_outline,
+                    label: l10n.delete,
+                    onTap: () => Navigator.of(ctx).pop('delete'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Divider(color: cs.outline.withAlpha(80)),
+              ListTile(
+                leading: const Icon(Icons.picture_as_pdf_outlined),
+                title: Text(l10n.export),
+                onTap: () => Navigator.of(ctx).pop('export'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    switch (choice) {
+      case 'crop':
+        await _editCrop(ctrl, doc, page);
+      case 'filter':
+        await _editFilter(ctrl, doc, page);
+      case 'rotate':
+        await _rotate90(ctrl, doc, page);
+      case 'annotate':
+        await _editAnnotations(ctrl, doc, page);
+      case 'delete':
+        await _deleteCurrentPage(ctrl, doc, page);
+      case 'export':
+        if (mounted) ExportSheet.show(context, doc);
+    }
+  }
+
   Future<void> _deleteCurrentPage(
       AppController ctrl, ScannedDocument doc, ScannedPage page) async {
     final l10n = AppLocalizations.of(context);
@@ -526,24 +779,36 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                   await ctrl.renameDocument(doc.id, newName);
                 }
               },
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    doc.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 16.5),
-                  ),
-                  Text(
-                    doc.isIdCard
-                        ? '${l10n.idCardLabel} · ${doc.pages.length} ${l10n.pages}'
-                        : l10n.pageOf(_selectedIndex + 1, doc.pages.length),
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: cs.onSurface.withAlpha(155),
-                      fontWeight: FontWeight.w400,
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          doc.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 16),
+                        ),
+                        if (doc.isIdCard)
+                          Text(
+                            '${l10n.idCardLabel} · ${doc.pages.length} ${l10n.pages}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: cs.onSurface.withAlpha(155),
+                              fontWeight: FontWeight.w400,
+                            ),
+                          ),
+                      ],
                     ),
+                  ),
+                  const SizedBox(width: 5),
+                  Icon(
+                    Icons.edit_outlined,
+                    size: 15,
+                    color: cs.onSurface.withAlpha(160),
                   ),
                 ],
               ),
@@ -578,38 +843,10 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                   _selectedPageIds.clear();
                 }),
               ),
-              PopupMenuButton<String>(
-                onSelected: (value) async {
-                  if (value == 'add') {
-                    await _addPages(ctrl, doc);
-                  } else if (value == 'rename') {
-                    final name = await showTextPromptDialog(
-                      context,
-                      title: l10n.rename,
-                      initialValue: doc.title,
-                      confirmLabel: l10n.save,
-                      cancelLabel: l10n.cancel,
-                    );
-                    if (name != null) await ctrl.renameDocument(doc.id, name);
-                  } else if (value == 'deletePage') {
-                    await _deleteCurrentPage(ctrl, doc, page);
-                  } else if (value == 'trash') {
-                    await ctrl.moveToTrash(doc.id);
-                    if (mounted) Navigator.of(this.context).pop();
-                  }
-                },
-                itemBuilder: (_) => [
-                  PopupMenuItem(value: 'add', child: Text(l10n.addPage)),
-                  PopupMenuItem(value: 'rename', child: Text(l10n.rename)),
-                  PopupMenuItem(
-                    value: 'deletePage',
-                    child: Text(l10n.deleteCurrentPage),
-                  ),
-                  PopupMenuItem(
-                    value: 'trash',
-                    child: Text(l10n.moveToTrash),
-                  ),
-                ],
+              IconButton(
+                tooltip: 'More',
+                icon: const Icon(Icons.more_vert),
+                onPressed: () => _showDocMoreSheet(ctrl, doc, page, l10n),
               ),
             ],
           ),
@@ -617,43 +854,67 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
               ? _buildManagePagesGrid(ctrl, doc, l10n, cs)
               : Column(
                   children: [
-                    // Smooth swipeable PageView.builder with pinch-zoom per page
+                    // Smooth swipeable PageView.builder with floating 1/N badge (CamScanner-style)
                     Expanded(
-                      child: Container(
-                        width: double.infinity,
-                        color: Theme.of(context).scaffoldBackgroundColor,
-                        child: PageView.builder(
-                          controller: _pageController,
-                          itemCount: doc.pages.length,
-                          onPageChanged: (idx) =>
-                              setState(() => _selectedIndex = idx),
-                          itemBuilder: (_, idx) {
-                            final pg = doc.pages[idx];
-                            final file = File(
-                                ctrl.paths.processedPath(pg.processedFile));
-                            return Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: InteractiveViewer(
-                                minScale: 1.0,
-                                maxScale: 5.0,
-                                child: Center(
-                                  child: file.existsSync()
-                                      ? Image.file(
-                                          file,
-                                          key: ValueKey(
-                                            '${pg.id}_${pg.processedFile}_${doc.updatedAt.microsecondsSinceEpoch}',
-                                          ),
-                                          fit: BoxFit.contain,
-                                        )
-                                      : const Icon(
-                                          Icons.broken_image_outlined,
-                                          size: 48,
-                                        ),
+                      child: Stack(
+                        children: [
+                          Container(
+                            width: double.infinity,
+                            color: Theme.of(context).scaffoldBackgroundColor,
+                            child: PageView.builder(
+                              controller: _pageController,
+                              itemCount: doc.pages.length,
+                              onPageChanged: (idx) =>
+                                  setState(() => _selectedIndex = idx),
+                              itemBuilder: (_, idx) {
+                                final pg = doc.pages[idx];
+                                final file = File(
+                                    ctrl.paths.processedPath(pg.processedFile));
+                                return Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: InteractiveViewer(
+                                    minScale: 1.0,
+                                    maxScale: 5.0,
+                                    child: Center(
+                                      child: file.existsSync()
+                                          ? Image.file(
+                                              file,
+                                              key: ValueKey(
+                                                '${pg.id}_${pg.processedFile}_${doc.updatedAt.microsecondsSinceEpoch}',
+                                              ),
+                                              fit: BoxFit.contain,
+                                            )
+                                          : const Icon(
+                                              Icons.broken_image_outlined,
+                                              size: 48,
+                                            ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                          Positioned(
+                            top: 12,
+                            left: 14,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 9, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withAlpha(175),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                '${_selectedIndex + 1}/${doc.pages.length}',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
-                            );
-                          },
-                        ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     // Drag-and-drop reorderable thumbnail strip synced with PageView
@@ -736,7 +997,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                           },
                         ),
                       ),
-                    // Action toolbar
+                    // Clean 5-button fixed bottom bar (CamScanner-style: Add · Edit · Share · OCR · Sign)
                     Container(
                       decoration: BoxDecoration(
                         color: cs.surface,
@@ -744,54 +1005,53 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                       ),
                       child: SafeArea(
                         top: false,
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
+                        child: Padding(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 8),
+                              horizontal: 6, vertical: 6),
                           child: Row(
                             children: [
-                              _ActionChipButton(
-                                icon: Icons.add_photo_alternate_outlined,
-                                label: l10n.addPage,
-                                onTap: () => _addPages(ctrl, doc),
+                              Expanded(
+                                child: _ActionChipButton(
+                                  icon: Icons.add_a_photo_outlined,
+                                  label: l10n.addPage,
+                                  onTap: () => _addPages(ctrl, doc),
+                                ),
                               ),
-                              _ActionChipButton(
-                                icon: Icons.crop,
-                                label: l10n.crop,
-                                onTap: () => _editCrop(ctrl, doc, page),
+                              Expanded(
+                                child: _ActionChipButton(
+                                  icon: Icons.edit_note_outlined,
+                                  label: l10n.edit,
+                                  onTap: () => _showPageEditSheet(ctrl, doc, page, l10n),
+                                ),
                               ),
-                              _ActionChipButton(
-                                icon: Icons.tune,
-                                label: l10n.enhance,
-                                onTap: () => _editFilter(ctrl, doc, page),
+                              Expanded(
+                                child: _ActionChipButton(
+                                  icon: Icons.ios_share_outlined,
+                                  label: l10n.share,
+                                  onTap: () => ExportSheet.show(context, doc),
+                                ),
                               ),
-                              _ActionChipButton(
-                                icon: Icons.draw_outlined,
-                                label: l10n.annotate,
-                                onTap: () => _editAnnotations(ctrl, doc, page),
-                              ),
-                              _ActionChipButton(
-                                icon: Icons.text_snippet_outlined,
-                                label: l10n.ocr,
-                                onTap: () => Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) => OcrViewerScreen(
-                                      documentId: doc.id,
-                                      pageId: page.id,
-                                      initialText: page.ocrText,
+                              Expanded(
+                                child: _ActionChipButton(
+                                  icon: Icons.text_snippet_outlined,
+                                  label: l10n.ocr,
+                                  onTap: () => Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => OcrViewerScreen(
+                                        documentId: doc.id,
+                                        pageId: page.id,
+                                        initialText: page.ocrText,
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
-                              _ActionChipButton(
-                                icon: Icons.rotate_right,
-                                label: l10n.rotate,
-                                onTap: () => _rotate90(ctrl, doc, page),
-                              ),
-                              _ActionChipButton(
-                                icon: Icons.ios_share_outlined,
-                                label: l10n.export,
-                                onTap: () => ExportSheet.show(context, doc),
+                              Expanded(
+                                child: _ActionChipButton(
+                                  icon: Icons.draw_outlined,
+                                  label: l10n.signTool,
+                                  onTap: () => _editAnnotations(ctrl, doc, page),
+                                ),
                               ),
                             ],
                           ),
@@ -821,6 +1081,56 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
             ),
           ),
       ],
+    );
+  }
+}
+
+class _SheetCircleAction extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool destructive;
+
+  const _SheetCircleAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.destructive = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final fg = destructive ? cs.error : cs.onSurface;
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: SizedBox(
+        width: 72,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 46,
+              height: 46,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: cs.surfaceContainerHighest,
+                border: Border.all(color: cs.outline.withAlpha(110)),
+              ),
+              child: Icon(icon, size: 21, color: fg),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 11, color: fg),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

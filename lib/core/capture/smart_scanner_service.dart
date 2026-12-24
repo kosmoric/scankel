@@ -51,7 +51,7 @@ class SmartScannerService {
       options: DocumentScannerOptions(
         documentFormats: const {DocumentFormat.jpeg},
         pageLimit: pageLimit,
-        mode: ScannerMode.full,
+        mode: ScannerMode.base,
         isGalleryImport: allowGalleryImport,
       ),
     );

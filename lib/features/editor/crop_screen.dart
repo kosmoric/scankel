@@ -76,17 +76,16 @@ class _CropScreenState extends State<CropScreen> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
+        leading: IconButton(
+          icon: const Icon(Icons.close_rounded, size: 26),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
         title: Text(l10n.crop),
         actions: [
-          TextButton(
+          IconButton(
+            tooltip: l10n.apply,
+            icon: const Icon(Icons.check_rounded, size: 28, color: Colors.white),
             onPressed: () => Navigator.of(context).pop<QuadPoints>(_quad),
-            child: Text(
-              l10n.apply,
-              style: const TextStyle(
-                color: AppTheme.brandVioletHighlight,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
           ),
         ],
       ),
@@ -107,26 +106,56 @@ class _CropScreenState extends State<CropScreen> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              TextButton.icon(
-                style: TextButton.styleFrom(foregroundColor: Colors.white),
-                onPressed: _detecting ? null : _runAutoDetect,
-                icon: _detecting
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(Icons.auto_fix_high_outlined, size: 18),
-                label: Text(l10n.autoDetect),
+              InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: _detecting ? null : _runAutoDetect,
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _detecting
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.auto_fix_high_outlined,
+                              size: 22, color: Colors.white),
+                      const SizedBox(height: 4),
+                      Text(
+                        l10n.autoDetect,
+                        style: const TextStyle(
+                            fontSize: 11.5, color: Colors.white70),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-              TextButton.icon(
-                style: TextButton.styleFrom(foregroundColor: Colors.white),
-                onPressed: () => setState(() => _quad = QuadPoints.full),
-                icon: const Icon(Icons.fullscreen_outlined, size: 18),
-                label: Text(l10n.fullFrame),
+              InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => setState(() => _quad = QuadPoints.full),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.fullscreen_outlined,
+                          size: 22, color: Colors.white),
+                      const SizedBox(height: 4),
+                      Text(
+                        l10n.fullFrame,
+                        style: const TextStyle(
+                            fontSize: 11.5, color: Colors.white70),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ],
           ),

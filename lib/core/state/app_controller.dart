@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../constants/app_constants.dart';
 import '../imaging/image_pipeline.dart';
+import '../imaging/native_fast_image.dart';
 import '../models/app_settings.dart';
 import '../models/document_model.dart';
 import '../models/filter_params.dart';
@@ -146,21 +147,57 @@ class AppController extends ChangeNotifier {
     bool autoDetectEdges = true,
   }) async {
     final pageId = repository.newId();
-    final normalized = await ImagePipeline.normalizeImportedImage(rawImageBytes);
-    final origFile = await repository.saveOriginalBytes(pageId, normalized);
-
-    QuadPoints effectiveQuad = cropQuad ?? QuadPoints.full;
-    if (cropQuad == null && autoDetectEdges) {
-      final detected = await ImagePipeline.detectEdges(normalized);
-      effectiveQuad = detected.foundDocument ? detected.quad : QuadPoints.full;
-    }
-
+    final effectiveQuad = cropQuad ?? QuadPoints.full;
     final effectiveFilter =
         filterParams ?? FilterParams(filter: settings.defaultFilter);
 
+    // Ultra-fast single-pass Android native path (~250ms instead of 25+ sec):
+    // handles both full-frame AND 4-corner perspective warp via Matrix.setPolyToPoly.
+    if (forcedAspectRatio == null &&
+        !autoDetectEdges &&
+        effectiveFilter.brightness.abs() < 0.01 &&
+        effectiveFilter.contrast.abs() < 0.01 &&
+        effectiveFilter.sharpness < 0.5) {
+      final native = await NativeFastImage.renderAndSplitThumb(
+        bytes: rawImageBytes,
+        filter: effectiveFilter.filter,
+        quarterTurns: effectiveFilter.quarterTurns,
+        quad: effectiveQuad.isFullFrame ? null : effectiveQuad,
+        maxDim: 2200,
+        jpegQuality: 90,
+        thumbMaxDim: AppConstants.thumbnailMaxDim,
+      );
+      if (native != null) {
+        final origFile = await repository.saveOriginalBytes(pageId, native.originalJpg);
+        final procFile = await repository.saveProcessedBytes(pageId, native.jpegBytes);
+        final thumbFile =
+            await repository.saveThumbnailBytes(pageId, native.thumbnailBytes);
+        return ScannedPage(
+          id: pageId,
+          originalFile: origFile,
+          processedFile: procFile,
+          thumbnailFile: thumbFile,
+          cropQuad: effectiveQuad,
+          filterParams: effectiveFilter,
+          width: native.width,
+          height: native.height,
+          createdAt: DateTime.now(),
+        );
+      }
+    }
+
+    final normalized = await ImagePipeline.normalizeImportedImage(rawImageBytes);
+    final origFile = await repository.saveOriginalBytes(pageId, normalized);
+
+    QuadPoints resolvedQuad = cropQuad ?? QuadPoints.full;
+    if (cropQuad == null && autoDetectEdges) {
+      final detected = await ImagePipeline.detectEdges(normalized);
+      resolvedQuad = detected.foundDocument ? detected.quad : QuadPoints.full;
+    }
+
     final rendered = await ImagePipeline.renderPage(
       originalBytes: normalized,
-      cropQuad: effectiveQuad,
+      cropQuad: resolvedQuad,
       filterParams: effectiveFilter,
       forcedAspectRatio: forcedAspectRatio,
     );
@@ -174,7 +211,7 @@ class AppController extends ChangeNotifier {
       originalFile: origFile,
       processedFile: procFile,
       thumbnailFile: thumbFile,
-      cropQuad: effectiveQuad,
+      cropQuad: resolvedQuad,
       filterParams: effectiveFilter,
       width: rendered.width,
       height: rendered.height,

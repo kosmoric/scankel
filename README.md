@@ -17,8 +17,8 @@ Licensed under the [MIT License](LICENSE).
 
 ## Features
 - **Document Capture & Import:** Android live camera with flash toggle, auto-capture, and batch scanning; Windows webcam capture; drag-and-drop and file-picker import for JPG, PNG, WebP, BMP, and PDFs.
-- **Smart Edge Detection & Perspective Crop:** Automatic corner detection (Otsu/Sobel/convex-hull quadrilateral reduction) with exact 3×3 homography deskew and a manual 4-corner draggable crop overlay with a 2.5× zoom magnifier loupe.
-- **Document Enhancement Filters:** Original, Magic Color, Crisp Black & White (Bradley-Roth adaptive threshold), Grayscale (auto-levels), and Shadow Removal, plus Brightness, Contrast, Sharpness sliders and 90° rotation.
+- **Smart Edge Detection & Perspective Crop:** Native Android live corner detection (`DocCornerNet-CoordClass`, MIT License via LiteRT 1.4.0) with instant `Matrix.setPolyToPoly` perspective deskew, optional Google ML Kit scanner, pure-Dart desktop fallback, and a manual 4-corner draggable crop overlay with a 2.5× zoom magnifier loupe.
+- **Document Enhancement Filters:** On-device AI Enhance (`GCDRNet`, MIT License via ONNX Runtime on Android, with fast morphological paper-division fallback), Original, Crisp Black & White (adaptive threshold), Grayscale (auto-levels), and Shadow Removal, plus Brightness, Contrast, Sharpness sliders and 90° rotation.
 - **PDF & Image Tools:** Multi-page PDF generation, drag-and-drop reordering, compression profiles (Original, Medium, Small/Email-friendly), optional ISO 32000-1 RC4-128 PDF password protection, PDF merge, PDF split, PDF import, and JPG/PNG/PDF export with zero watermarks.
 - **Offline OCR:** On-device Google ML Kit on Android; local Tesseract (`eng`, `ara`, `ckb`) on Windows & Linux, with automatic fallback to built-in offline Windows Media OCR on Windows 10/11.
 - **E-Signature & Annotations:** Draw smooth signatures or import transparent PNGs (with automatic white-paper removal), save locally, place/resize/rotate on pages, plus pen & multiply-blended highlighter tools with undo/redo.

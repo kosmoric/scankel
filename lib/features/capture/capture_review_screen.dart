@@ -1,0 +1,829 @@
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import '../../core/imaging/image_pipeline.dart';
+import '../../core/l10n/app_localizations.dart';
+import '../../core/models/document_model.dart';
+import '../../core/models/filter_params.dart';
+import '../../core/ocr/ocr_service.dart';
+import '../editor/crop_screen.dart';
+
+/// Result returned when the user approves captured page(s) in [CaptureReviewScreen].
+class CaptureReviewResult {
+  final List<Uint8List> originalPages;
+  final List<QuadPoints> quads;
+  final List<FilterParams> filters;
+
+  const CaptureReviewResult({
+    required this.originalPages,
+    required this.quads,
+    required this.filters,
+  });
+}
+
+/// Instant Post-Capture Review & Enhance screen:
+/// - Automatically applies a clean, natural enhancement pass off the UI thread
+///   (flattens lighting/shadows and sharpens text without inventing or removing content)
+/// - Press-and-hold **Compare** pill to peek at the exact un-enhanced original
+/// - Live visual filter thumbnail strip (`Enhance`, `Original`, `No Shadow`, `Crisp B&W`, `Grayscale`)
+/// - Multi-page `< 1 / N >` switcher for batch scans
+/// - Bottom bar: `Retake` · `Rotate` · `Crop` · `OCR` · **✓ Done**
+class CaptureReviewScreen extends StatefulWidget {
+  final List<Uint8List> pages;
+  final List<QuadPoints>? initialQuads;
+  final DocumentFilter initialFilter;
+  /// When true, native Android DocCornerNet detects corners & perspective-warps
+  /// any page whose initial quad is full-frame during the single fast pass.
+  final bool autoDetectQuad;
+
+  const CaptureReviewScreen({
+    super.key,
+    required this.pages,
+    this.initialQuads,
+    this.initialFilter = DocumentFilter.magicColor,
+    this.autoDetectQuad = false,
+  });
+
+  @override
+  State<CaptureReviewScreen> createState() => _CaptureReviewScreenState();
+}
+
+class _CaptureReviewScreenState extends State<CaptureReviewScreen>
+    with TickerProviderStateMixin {
+  static const _filterOrder = [
+    DocumentFilter.magicColor,
+    DocumentFilter.original,
+    DocumentFilter.shadowRemoval,
+    DocumentFilter.crispBw,
+    DocumentFilter.grayscale,
+  ];
+
+  late final List<Uint8List> _originals;
+  late final List<QuadPoints> _quads;
+  late final List<FilterParams> _filters;
+  late final AnimationController _scanSweepCtrl;
+  late final AnimationController _idleScanCtrl;
+
+  final Map<int, Uint8List> _warpedBaseCache = {};
+  final Map<String, Uint8List> _previewCache = {};
+  final Map<int, Map<DocumentFilter, Uint8List>> _thumbCache = {};
+
+  int _index = 0;
+  bool _enhancing = false;
+  bool _sweeping = false;
+  bool _comparingOriginal = false;
+  bool _ocrBusy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scanSweepCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 620),
+    )..addStatusListener((status) {
+        if (status == AnimationStatus.completed && mounted) {
+          setState(() => _sweeping = false);
+        }
+      });
+    _idleScanCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 950),
+    );
+    _originals = List<Uint8List>.from(widget.pages);
+    _quads = List<QuadPoints>.generate(
+      widget.pages.length,
+      (i) => (widget.initialQuads != null && i < widget.initialQuads!.length)
+          ? widget.initialQuads![i]
+          : QuadPoints.full,
+    );
+    _filters = List<FilterParams>.generate(
+      widget.pages.length,
+      (_) => FilterParams(filter: widget.initialFilter),
+    );
+    _loadCurrentPage(animateSweep: widget.initialFilter != DocumentFilter.original);
+  }
+
+  @override
+  void dispose() {
+    _idleScanCtrl.dispose();
+    _scanSweepCtrl.dispose();
+    super.dispose();
+  }
+
+  String _previewKey(int idx, FilterParams fp) =>
+      '${idx}_${fp.filter.name}_${fp.quarterTurns}';
+
+  Future<void> _loadCurrentPage({bool animateSweep = false}) async {
+    final idx = _index;
+    final fp = _filters[idx];
+    final key = _previewKey(idx, fp);
+
+    // Fast single-pass load when this page hasn't been prepared yet:
+    // uses native Android libjpeg-turbo + downsampled illumination map (~120ms)
+    // and falls back to pure-Dart isolate on desktop.
+    if (!_warpedBaseCache.containsKey(idx) || !_thumbCache.containsKey(idx)) {
+      final isOriginal =
+          fp.filter == DocumentFilter.original && fp.quarterTurns % 4 == 0;
+      if (mounted && !isOriginal) {
+        setState(() {
+          _enhancing = true;
+          if (animateSweep) _sweeping = true;
+        });
+        _idleScanCtrl.repeat(reverse: true);
+      }
+      final bundle = await ImagePipeline.prepareReviewBundle(
+        originalBytes: _originals[idx],
+        cropQuad: _quads[idx],
+        initialParams: fp,
+        filterOrder: _filterOrder,
+        autoDetectQuad: widget.autoDetectQuad,
+      );
+      if (widget.autoDetectQuad && _quads[idx].isFullFrame && !bundle.detectedQuad.isFullFrame) {
+        _quads[idx] = bundle.detectedQuad;
+      }
+      _warpedBaseCache[idx] = bundle.warpedBaseJpg;
+      _previewCache[key] = bundle.previewJpg;
+      _thumbCache[idx] = bundle.thumbnails;
+      if (mounted && idx == _index) {
+        _idleScanCtrl.stop();
+        setState(() => _enhancing = false);
+        if (animateSweep && !isOriginal) {
+          _scanSweepCtrl.forward(from: 0.0);
+        }
+      }
+      return;
+    }
+
+    if (!_previewCache.containsKey(key)) {
+      if (mounted) {
+        setState(() {
+          _enhancing = true;
+          if (animateSweep) _sweeping = true;
+        });
+        _idleScanCtrl.repeat(reverse: true);
+      }
+      final base = _warpedBaseCache[idx]!;
+      final rendered = fp.filter == DocumentFilter.original && fp.quarterTurns % 4 == 0
+          ? base
+          : await ImagePipeline.renderFilterPreview(
+              croppedBaseBytes: base,
+              filterParams: fp,
+              maxDim: 1080,
+            );
+      _previewCache[key] = rendered;
+      if (mounted && idx == _index) {
+        _idleScanCtrl.stop();
+        setState(() => _enhancing = false);
+        if (animateSweep) {
+          _scanSweepCtrl.forward(from: 0.0);
+        }
+      }
+    }
+  }
+
+  void _selectFilter(DocumentFilter f) {
+    final cur = _filters[_index];
+    if (cur.filter == f) return;
+    setState(() {
+      _filters[_index] = cur.copyWith(filter: f);
+      _comparingOriginal = false;
+    });
+    _loadCurrentPage(animateSweep: f != DocumentFilter.original);
+  }
+
+  void _rotate90() {
+    final cur = _filters[_index];
+    setState(() {
+      _filters[_index] = cur.copyWith(quarterTurns: cur.quarterTurns + 1);
+      _thumbCache.remove(_index);
+    });
+    _loadCurrentPage();
+  }
+
+  Future<void> _editCrop() async {
+    final updated = await Navigator.of(context).push<QuadPoints>(
+      MaterialPageRoute(
+        builder: (_) => CropScreen(
+          imageBytes: _originals[_index],
+          initialQuad: _quads[_index],
+        ),
+      ),
+    );
+    if (updated == null || !mounted) return;
+    setState(() {
+      _quads[_index] = updated;
+      _warpedBaseCache.remove(_index);
+      _thumbCache.remove(_index);
+      _previewCache.removeWhere((k, _) => k.startsWith('${_index}_'));
+    });
+    await _loadCurrentPage();
+  }
+
+  Future<void> _runQuickOcr() async {
+    final l10n = AppLocalizations.of(context);
+    setState(() => _ocrBusy = true);
+    File? tmp;
+    try {
+      final key = _previewKey(_index, _filters[_index]);
+      final bytes = _previewCache[key] ?? _originals[_index];
+      final dir = await getTemporaryDirectory();
+      tmp = File(p.join(dir.path, 'review_ocr_${DateTime.now().millisecondsSinceEpoch}.jpg'));
+      await tmp.writeAsBytes(bytes, flush: true);
+      final text = await OcrService.recognizeFile(tmp.path);
+      if (!mounted) return;
+      await showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        builder: (ctx) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      l10n.extractText,
+                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+                    ),
+                    const Spacer(),
+                    if (text.trim().isNotEmpty)
+                      TextButton.icon(
+                        onPressed: () {
+                          Clipboard.setData(ClipboardData(text: text));
+                          Navigator.of(ctx).pop();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(l10n.copied)),
+                          );
+                        },
+                        icon: const Icon(Icons.copy, size: 17),
+                        label: Text(l10n.copyText),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 280),
+                  child: SingleChildScrollView(
+                    child: SelectableText(
+                      text.trim().isEmpty ? l10n.noOcrText : text,
+                      style: const TextStyle(fontSize: 14, height: 1.45),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('OCR failed: $e')),
+      );
+    } finally {
+      if (tmp != null && await tmp.exists()) await tmp.delete();
+      if (mounted) setState(() => _ocrBusy = false);
+    }
+  }
+
+  void _goPage(int next) {
+    if (next < 0 || next >= _originals.length) return;
+    setState(() {
+      _index = next;
+      _comparingOriginal = false;
+    });
+    _loadCurrentPage();
+  }
+
+  String _filterLabel(DocumentFilter f, AppLocalizations l10n) => switch (f) {
+        DocumentFilter.magicColor => l10n.enhance,
+        DocumentFilter.original => l10n.original,
+        DocumentFilter.shadowRemoval => l10n.shadowRemoval,
+        DocumentFilter.crispBw => l10n.crispBw,
+        DocumentFilter.grayscale => l10n.grayscale,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final fp = _filters[_index];
+    final key = _previewKey(_index, fp);
+    final enhancedBytes = _previewCache[key];
+    final origBytes = _warpedBaseCache[_index] ?? _originals[_index];
+    final thumbs = _thumbCache[_index];
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF0A0A0A),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF0A0A0A),
+        foregroundColor: Colors.white,
+        title: Text(l10n.reviewTitle),
+        actions: [
+          if (_originals.length > 1)
+            IconButton(
+              tooltip: l10n.delete,
+              icon: const Icon(Icons.delete_outline, size: 22),
+              onPressed: () {
+                setState(() {
+                  _originals.removeAt(_index);
+                  _quads.removeAt(_index);
+                  _filters.removeAt(_index);
+                  _warpedBaseCache.clear();
+                  _previewCache.clear();
+                  _thumbCache.clear();
+                  if (_index >= _originals.length) {
+                    _index = _originals.length - 1;
+                  }
+                });
+                _loadCurrentPage();
+              },
+            ),
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: GestureDetector(
+              onTapDown: (_) => setState(() => _comparingOriginal = true),
+              onTapUp: (_) => setState(() => _comparingOriginal = false),
+              onTapCancel: () => setState(() => _comparingOriginal = false),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: _comparingOriginal ? Colors.white : const Color(0xFF1F1F23),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: const Color(0xFF34343A)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.compare_outlined,
+                      size: 16,
+                      color: _comparingOriginal ? Colors.black : Colors.white,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      l10n.compareLabel,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: _comparingOriginal ? Colors.black : Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 0.88, end: 1.0),
+                      duration: const Duration(milliseconds: 280),
+                      curve: Curves.easeOutCubic,
+                      builder: (context, scale, child) => Transform.scale(
+                        scale: scale,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(4),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x99000000),
+                                blurRadius: 28,
+                                spreadRadius: 4,
+                              ),
+                            ],
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: child,
+                        ),
+                      ),
+                      child: AnimatedBuilder(
+                        animation: Listenable.merge([_scanSweepCtrl, _idleScanCtrl]),
+                        builder: (context, _) {
+                          final hasEnhanced = enhancedBytes != null;
+                          final reveal = (_sweeping && hasEnhanced && !_comparingOriginal)
+                              ? Curves.easeInOut.transform(_scanSweepCtrl.value)
+                              : 1.0;
+                          final showBeam = (_sweeping || _enhancing) && !_comparingOriginal;
+                          return Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              // Base image (original while sweeping, enhanced once complete)
+                              Image.memory(
+                                _comparingOriginal
+                                    ? origBytes
+                                    : (!hasEnhanced
+                                        ? origBytes
+                                        : (_sweeping ? origBytes : enhancedBytes)),
+                                fit: BoxFit.contain,
+                                gaplessPlayback: true,
+                              ),
+                              // Enhanced image wiped cleanly from top-to-bottom under the beam
+                              if (_sweeping && hasEnhanced && !_comparingOriginal)
+                                Positioned.fill(
+                                  child: ClipRect(
+                                    clipper: _ScanRevealClipper(reveal),
+                                    child: Image.memory(
+                                      enhancedBytes,
+                                      fit: BoxFit.contain,
+                                      gaplessPlayback: true,
+                                    ),
+                                  ),
+                                ),
+                              // Live moving scanning beam + corner brackets
+                              if (showBeam)
+                                Positioned.fill(
+                                  child: IgnorePointer(
+                                    child: CustomPaint(
+                                      painter: _ScanBeamPainter(
+                                        progress: hasEnhanced
+                                            ? reveal
+                                            : Curves.easeInOut.transform(_idleScanCtrl.value),
+                                        indeterminate: !hasEnhanced,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                    if (_comparingOriginal)
+                      Positioned(
+                        top: 10,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: Colors.black87,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: Colors.white30),
+                          ),
+                          child: Text(
+                            l10n.original,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (_ocrBusy)
+                      Positioned(
+                        bottom: 12,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: const Color(0xE6141416),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: const Color(0xFF34343A)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                l10n.extractText,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+
+          // Multi-page switcher for batch scans
+          if (_originals.length > 1)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1A1A1D),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: const Color(0xFF2C2C30)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.chevron_left, color: Colors.white),
+                      onPressed: _index > 0 ? () => _goPage(_index - 1) : null,
+                    ),
+                    Text(
+                      '${_index + 1} / ${_originals.length}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.chevron_right, color: Colors.white),
+                      onPressed: _index < _originals.length - 1
+                          ? () => _goPage(_index + 1)
+                          : null,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+          // Live visual filter thumbnail strip
+          SizedBox(
+            height: 82,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              itemCount: _filterOrder.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 10),
+              itemBuilder: (_, i) {
+                final f = _filterOrder[i];
+                final active = fp.filter == f;
+                final thumbBytes = thumbs?[f];
+                return GestureDetector(
+                  onTap: () => _selectFilter(f),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 56,
+                        height: 58,
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1C1C1F),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: active ? Colors.white : const Color(0xFF2E2E33),
+                            width: active ? 2.2 : 1,
+                          ),
+                        ),
+                        child: thumbBytes != null
+                            ? Image.memory(thumbBytes, fit: BoxFit.cover)
+                            : const Center(
+                                child: SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 1.5,
+                                    color: Colors.white54,
+                                  ),
+                                ),
+                              ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        _filterLabel(f, l10n),
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: active ? FontWeight.w700 : FontWeight.w400,
+                          color: active ? Colors.white : Colors.white60,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+
+          // Bottom action bar: Retake · Rotate · Crop · OCR · ✓ Done
+          SafeArea(
+            top: false,
+            child: Container(
+              margin: const EdgeInsets.only(top: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              decoration: const BoxDecoration(
+                color: Color(0xFF121214),
+                border: Border(top: BorderSide(color: Color(0xFF27272A))),
+              ),
+              child: Row(
+                children: [
+                  _BarAction(
+                    icon: Icons.camera_alt_outlined,
+                    label: l10n.retake,
+                    onTap: () => Navigator.of(context).pop(null),
+                  ),
+                  _BarAction(
+                    icon: Icons.rotate_right,
+                    label: l10n.rotate,
+                    onTap: _rotate90,
+                  ),
+                  _BarAction(
+                    icon: Icons.crop_outlined,
+                    label: l10n.crop,
+                    onTap: _editCrop,
+                  ),
+                  _BarAction(
+                    icon: Icons.text_fields_rounded,
+                    label: l10n.ocr,
+                    onTap: _ocrBusy ? null : _runQuickOcr,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: SizedBox(
+                      height: 44,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: Colors.black,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          padding: EdgeInsets.zero,
+                        ),
+                        onPressed: () => Navigator.of(context).pop(
+                          CaptureReviewResult(
+                            originalPages: _originals,
+                            quads: _quads,
+                            filters: _filters,
+                          ),
+                        ),
+                        child: const Icon(Icons.check_rounded, size: 26),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BarAction extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+
+  const _BarAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 21, color: onTap == null ? Colors.white38 : Colors.white),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  color: onTap == null ? Colors.white38 : Colors.white70,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Reveals the enhanced document smoothly from top to bottom during the scan wipe.
+class _ScanRevealClipper extends CustomClipper<Rect> {
+  final double progress;
+  const _ScanRevealClipper(this.progress);
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(0, 0, size.width, size.height * progress.clamp(0.0, 1.0));
+
+  @override
+  bool shouldReclip(_ScanRevealClipper oldClipper) =>
+      oldClipper.progress != progress;
+}
+
+/// Draws a crisp monochrome scanning beam sweeping down over the captured page
+/// plus subtle white corner-bracket framing while enhancing.
+class _ScanBeamPainter extends CustomPainter {
+  final double progress;
+  final bool indeterminate;
+
+  const _ScanBeamPainter({
+    required this.progress,
+    required this.indeterminate,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final y = h * progress.clamp(0.0, 1.0);
+    final bandHeight = indeterminate ? 56.0 : 72.0;
+    final top = (y - bandHeight).clamp(0.0, h);
+
+    // Subtle soft glow trail behind the sweeping scan bar
+    final glowRect = Rect.fromLTRB(0, top, w, y);
+    final glowPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          Colors.white.withAlpha(0),
+          Colors.white.withAlpha(indeterminate ? 46 : 78),
+        ],
+      ).createShader(glowRect);
+    canvas.drawRect(glowRect, glowPaint);
+
+    // Soft forward shimmer band when actively scanning
+    final leadEnd = (y + 16.0).clamp(0.0, h);
+    if (leadEnd > y) {
+      final leadRect = Rect.fromLTRB(0, y, w, leadEnd);
+      canvas.drawRect(
+        leadRect,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Colors.white.withAlpha(indeterminate ? 26 : 36),
+              Colors.white.withAlpha(0),
+            ],
+          ).createShader(leadRect),
+      );
+    }
+
+    // Crisp leading edge line
+    canvas.drawLine(
+      Offset(0, y),
+      Offset(w, y),
+      Paint()
+        ..color = Colors.white.withAlpha(indeterminate ? 200 : 250)
+        ..strokeWidth = 2.6,
+    );
+
+    // Subtle crisp corner brackets framing the scanned page
+    final bracketLen = (w < h ? w : h) * 0.085;
+    final bp = Paint()
+      ..color = Colors.white.withAlpha(220)
+      ..strokeWidth = 3.0
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+    const pad = 2.0;
+    // Top-left
+    canvas.drawLine(const Offset(pad, pad + 0), Offset(pad + bracketLen, pad), bp);
+    canvas.drawLine(const Offset(pad, pad), Offset(pad, pad + bracketLen), bp);
+    // Top-right
+    canvas.drawLine(Offset(w - pad - bracketLen, pad), Offset(w - pad, pad), bp);
+    canvas.drawLine(Offset(w - pad, pad), Offset(w - pad, pad + bracketLen), bp);
+    // Bottom-left
+    canvas.drawLine(Offset(pad, h - pad), Offset(pad + bracketLen, h - pad), bp);
+    canvas.drawLine(Offset(pad, h - pad - bracketLen), Offset(pad, h - pad), bp);
+    // Bottom-right
+    canvas.drawLine(Offset(w - pad - bracketLen, h - pad), Offset(w - pad, h - pad), bp);
+    canvas.drawLine(Offset(w - pad, h - pad - bracketLen), Offset(w - pad, h - pad), bp);
+  }
+
+  @override
+  bool shouldRepaint(_ScanBeamPainter old) =>
+      old.progress != progress || old.indeterminate != indeterminate;
+}

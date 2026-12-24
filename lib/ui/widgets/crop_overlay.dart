@@ -243,18 +243,28 @@ class _CropOverlayPainter extends CustomPainter {
         ..strokeWidth = 2.0,
     );
 
-    // 5. Draw edge midpoint grab pills.
+    // 5. Draw oriented edge midpoint pill-bar handles (thumb-friendly CamScanner style).
     for (int i = 0; i < 4; i++) {
-      final mid = Offset.lerp(pts[i], pts[(i + 1) % 4], 0.5)!;
-      canvas.drawCircle(mid, 5, Paint()..color = Colors.white);
-      canvas.drawCircle(
-        mid,
-        5,
+      final a = pts[i];
+      final b = pts[(i + 1) % 4];
+      final mid = Offset.lerp(a, b, 0.5)!;
+      final angle = math.atan2(b.dy - a.dy, b.dx - a.dx);
+      canvas.save();
+      canvas.translate(mid.dx, mid.dy);
+      canvas.rotate(angle);
+      final pill = RRect.fromRectAndRadius(
+        const Rect.fromLTWH(-18, -4.5, 36, 9),
+        const Radius.circular(5),
+      );
+      canvas.drawRRect(pill, Paint()..color = Colors.white);
+      canvas.drawRRect(
+        pill,
         Paint()
-          ..color = Colors.black
+          ..color = Colors.black87
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.4,
       );
+      canvas.restore();
     }
 
     // 6. Draw corner handles.

@@ -8,7 +8,6 @@ import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 import '../../core/capture/smart_scanner_service.dart';
 import '../../core/constants/app_constants.dart';
-import '../../core/imaging/image_pipeline.dart';
 import '../../core/l10n/app_localizations.dart';
 import '../../core/models/document_model.dart';
 import '../../core/models/filter_params.dart';
@@ -18,11 +17,11 @@ import '../../ui/widgets/scankel_logo.dart';
 import '../../ui/widgets/empty_state.dart';
 import '../../ui/widgets/tool_icon.dart';
 import '../capture/camera_scan_screen.dart';
+import '../capture/capture_review_screen.dart';
 import '../capture/id_card_flow_screen.dart';
 import '../document/document_detail_screen.dart';
 import '../document/export_sheet.dart';
 import '../document/ocr_viewer_screen.dart';
-import '../editor/crop_screen.dart';
 import '../editor/signature_pad_screen.dart';
 import '../pdf_tools/pdf_tools_screen.dart';
 import '../settings/settings_screen.dart';
@@ -61,11 +60,14 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   /// Primary scan action:
-  /// - Android: Immediately launches Google ML Kit's on-device AI Document Scanner
-  ///   (`ScannerMode.full`, gallery import enabled, pageLimit 50).
-  ///   Falls back to Manual Camera only if ML Kit fails or user selects Manual Camera.
-  /// - Windows / Linux: Opens the manual camera (webcam if available) or image picker.
-  Future<void> _handleScan({bool forceManualCamera = false}) async {
+  /// - Android & Windows: Immediately opens Scankel's own fast camera
+  ///   (native LiteRT corner tracking + instant single-pass perspective crop
+  ///   & Enhance in CaptureReviewScreen — zero extra "Discard / Next" screens!).
+  /// - Optional Google ML Kit scanner can still be invoked via `useGoogleScanner: true`.
+  Future<void> _handleScan({
+    bool forceManualCamera = false,
+    bool useGoogleScanner = false,
+  }) async {
     if (Platform.isLinux && !forceManualCamera) {
       await _handleImportImages();
       return;
@@ -76,20 +78,30 @@ class _HomeScreenState extends State<HomeScreen> {
     final autoCap = ctrl.settings.autoCaptureEnabled;
     String? fallbackNotice;
 
-    if (!forceManualCamera && SmartScannerService.isSupportedPlatform) {
+    if (useGoogleScanner && SmartScannerService.isSupportedPlatform) {
       final outcome = await SmartScannerService.scan(
         pageLimit: 50,
         allowGalleryImport: true,
       );
       if (!mounted) return;
       if (outcome is SmartScanSuccess) {
-        final doc = await ctrl.createDocumentFromImages(
-          images: outcome.pages,
-          quads: List<QuadPoints?>.filled(outcome.pages.length, QuadPoints.full),
-          filters: List<FilterParams?>.filled(
-            outcome.pages.length,
-            const FilterParams(filter: DocumentFilter.original),
+        final reviewed = await Navigator.of(context).push<CaptureReviewResult>(
+          MaterialPageRoute(
+            builder: (_) => CaptureReviewScreen(
+              pages: outcome.pages,
+              initialQuads: List<QuadPoints>.filled(
+                outcome.pages.length,
+                QuadPoints.full,
+              ),
+              initialFilter: DocumentFilter.magicColor,
+            ),
           ),
+        );
+        if (reviewed == null || !mounted) return;
+        final doc = await ctrl.createDocumentFromImages(
+          images: reviewed.originalPages,
+          quads: reviewed.quads,
+          filters: reviewed.filters,
           autoDetectEdges: false,
         );
         if (!mounted) return;
@@ -109,39 +121,28 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     }
 
-    final captured = await Navigator.of(context).push<List<Uint8List>>(
-      MaterialPageRoute(
-        builder: (_) => CameraScanScreen(
+    final reviewed = await Navigator.of(context).push<CaptureReviewResult>(
+      PageRouteBuilder<CaptureReviewResult>(
+        opaque: true,
+        transitionDuration: const Duration(milliseconds: 160),
+        reverseTransitionDuration: const Duration(milliseconds: 160),
+        pageBuilder: (_, _, _) => CameraScanScreen(
           initialAutoCapture: autoCap,
           noticeMessage: fallbackNotice,
+          openReviewDirectly: true,
+        ),
+        transitionsBuilder: (_, animation, _, child) => FadeTransition(
+          opacity: animation,
+          child: child,
         ),
       ),
     );
-    if (captured == null || captured.isEmpty || !mounted) return;
-
-    final croppedImages = <Uint8List>[];
-    final quads = <QuadPoints?>[];
-    for (final raw in captured) {
-      final normalized = await ImagePipeline.normalizeImportedImage(raw);
-      final detected = await ImagePipeline.detectEdges(normalized);
-      if (!mounted) return;
-      final chosenQuad = await Navigator.of(context).push<QuadPoints>(
-        MaterialPageRoute(
-          builder: (_) => CropScreen(
-            imageBytes: normalized,
-            initialQuad:
-                detected.foundDocument ? detected.quad : QuadPoints.defaultInset,
-          ),
-        ),
-      );
-      if (!mounted) return;
-      croppedImages.add(normalized);
-      quads.add(chosenQuad ?? QuadPoints.full);
-    }
+    if (reviewed == null || !mounted) return;
 
     final doc = await ctrl.createDocumentFromImages(
-      images: croppedImages,
-      quads: quads,
+      images: reviewed.originalPages,
+      quads: reviewed.quads,
+      filters: reviewed.filters,
       autoDetectEdges: false,
     );
     if (!mounted) return;
