@@ -5,6 +5,7 @@
 list(APPEND FLUTTER_PLUGIN_LIST
   camera_windows
   desktop_drop
+  file_selector_windows
   printing
   screen_retriever_windows
   url_launcher_windows
