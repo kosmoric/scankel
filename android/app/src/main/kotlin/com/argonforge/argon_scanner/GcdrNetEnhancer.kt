@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.util.Log
 import java.io.File
 import java.nio.FloatBuffer
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -18,34 +19,273 @@ import kotlin.math.roundToInt
  * - Jiaxin Zhang et al., "Appearance Enhancement for Camera-captured Document
  *   Images in the Wild", IEEE Transactions on Artificial Intelligence, 2023.
  *
- * Removes DR-Net (which was 15.3 MB, 3x slower, and introduced blue/black smudges
- * on sharp diagonal sunlight shadows) and instead uses GC-Net's clean 3-channel
- * illumination map upsampled to **full camera resolution** + a text-preserving
- * contrast curve verified on both regular and hard-shadow Kurdish pages.
+ * Pipeline for **Enhance (Magic Color)**:
+ * 1. GC-Net 3-channel illumination flattening (`orig / S`) upsampled to full camera res.
+ * 2. Adaptive local white-point calibration (~120px 85th-percentile reference + global 82nd-pct).
+ * 3. Chroma-aware dual-curve tone mapping:
+ *    - Neutral text/paper: pure `#FFFFFF` snap (>= 0.83), jet-black crisp ink curve (`t^1.85` + S-curve),
+ *      neutral near-white desaturation (zero yellow/blue cast).
+ *    - Colored banners/stamps: gentle `gamma=1.15` curve + `1.22` saturation boost.
+ * 4. Thresholded separable 5-tap Gaussian unsharp mask (`[1,4,6,4,1]/16`, `amount=0.85`, `thresh=5`).
  */
 class GcdrNetEnhancer(private val context: Context) {
     companion object {
         private const val TAG = "GcdrNetEnhancer"
         private const val GCNET_ASSET = "gcnet.onnx"
         private const val MAX_MODEL_DIM = 512
+
+        // Precomputed 512-entry LUTs for chroma-aware dual-curve tone mapping.
+        private val neutralInkLut = FloatArray(512) { i ->
+            val lum = (i / 511f) * 1.2f
+            if (lum >= 0.83f) {
+                1f
+            } else {
+                val t = ((lum - 0.28f) / 0.55f).coerceIn(0f, 1f)
+                val gamma = t.toDouble().pow(1.85).toFloat()
+                val smooth = t * t * (3f - 2f * t)
+                (gamma * 0.65f + smooth * 0.35f).coerceIn(0f, 1f)
+            }
+        }
+
+        private val colorCurveLut = FloatArray(512) { i ->
+            val lum = (i / 511f) * 1.2f
+            val t = ((lum - 0.10f) / (0.96f - 0.10f)).coerceIn(0f, 1f)
+            t.toDouble().pow(1.15).toFloat().coerceIn(0f, 1f)
+        }
+
+        /**
+         * Shared adaptive white-point + chroma-aware dual-curve + 5-tap thresholded unsharp
+         * enhancer used by BOTH GC-Net and the fast morphological fallback (so thumbnails
+         * and full previews always match 1:1).
+         *
+         * Input `normR/normG/normB` hold illumination-flattened floats in roughly `[0..1.2]`.
+         */
+        fun applyChromaAwareEnhance(
+            normR: FloatArray,
+            normG: FloatArray,
+            normB: FloatArray,
+            w: Int,
+            h: Int,
+        ): IntArray {
+            val n = w * h
+            // 1. Adaptive local white-point calibration (~120px long edge).
+            val maxSide = max(w, h).toFloat()
+            val scale = (120f / maxSide).coerceAtMost(1f)
+            val gw = max(12, (w * scale).roundToInt())
+            val gh = max(12, (h * scale).roundToInt())
+            val nG = gw * gh
+            val cellW = w.toFloat() / gw
+            val cellH = h.toFloat() / gh
+            val grid = FloatArray(nG)
+            val cellSamples = FloatArray(25)
+
+            for (gy in 0 until gh) {
+                val y0 = (gy * cellH).toInt().coerceIn(0, h - 1)
+                val y1 = min(h, max(y0 + 1, ((gy + 1) * cellH).toInt()))
+                val sy = max(1, (y1 - y0) / 5)
+                for (gx in 0 until gw) {
+                    val x0 = (gx * cellW).toInt().coerceIn(0, w - 1)
+                    val x1 = min(w, max(x0 + 1, ((gx + 1) * cellW).toInt()))
+                    val sx = max(1, (x1 - x0) / 5)
+                    var cnt = 0
+                    var y = y0
+                    while (y < y1 && cnt < 25) {
+                        val row = y * w
+                        var x = x0
+                        while (x < x1 && cnt < 25) {
+                            val idx = row + x
+                            val l = 0.299f * normR[idx] + 0.587f * normG[idx] + 0.114f * normB[idx]
+                            cellSamples[cnt++] = l
+                            x += sx
+                        }
+                        y += sy
+                    }
+                    if (cnt > 0) {
+                        java.util.Arrays.sort(cellSamples, 0, cnt)
+                        val p85 = ((cnt - 1) * 0.85f).roundToInt().coerceIn(0, cnt - 1)
+                        grid[gy * gw + gx] = cellSamples[p85].coerceIn(0.25f, 1.2f)
+                    } else {
+                        grid[gy * gw + gx] = 1f
+                    }
+                }
+            }
+
+            // Smooth local white grid with two separable 5-tap box passes.
+            val tmp = FloatArray(nG)
+            repeat(2) {
+                for (y in 0 until gh) {
+                    val row = y * gw
+                    for (x in 0 until gw) {
+                        var sum = 0f
+                        var c = 0
+                        for (k in -2..2) {
+                            sum += grid[row + (x + k).coerceIn(0, gw - 1)]
+                            c++
+                        }
+                        tmp[row + x] = sum / c
+                    }
+                }
+                for (y in 0 until gh) {
+                    for (x in 0 until gw) {
+                        var sum = 0f
+                        var c = 0
+                        for (k in -2..2) {
+                            sum += tmp[(y + k).coerceIn(0, gh - 1) * gw + x]
+                            c++
+                        }
+                        grid[y * gw + x] = sum / c
+                    }
+                }
+            }
+
+            val sortedGrid = grid.copyOf()
+            sortedGrid.sort()
+            val paperRef = max(0.55f, sortedGrid[(nG * 0.82f).toInt().coerceIn(0, nG - 1)])
+
+            val invW = if (w > 1) 1f / (w - 1) else 0f
+            val invH = if (h > 1) 1f / (h - 1) else 0f
+            val out = IntArray(n)
+
+            var idx = 0
+            for (y in 0 until h) {
+                val fy = (y * invH * (gh - 1)).coerceIn(0f, (gh - 1).toFloat())
+                val y0 = fy.toInt()
+                val y1 = min(gh - 1, y0 + 1)
+                val ty = fy - y0
+                val row0 = y0 * gw
+                val row1 = y1 * gw
+                for (x in 0 until w) {
+                    val fx = (x * invW * (gw - 1)).coerceIn(0f, (gw - 1).toFloat())
+                    val x0 = fx.toInt()
+                    val x1 = min(gw - 1, x0 + 1)
+                    val tx = fx - x0
+                    val top = grid[row0 + x0] + (grid[row0 + x1] - grid[row0 + x0]) * tx
+                    val bot = grid[row1 + x0] + (grid[row1 + x1] - grid[row1 + x0]) * tx
+                    val localWhite = top + (bot - top) * ty
+                    // Blend local paper white with global ref so dark figures never blow out.
+                    val darkGuard = ((localWhite / paperRef - 0.45f) / 0.35f).coerceIn(0.30f, 1f)
+                    val effWhite = max(0.35f, paperRef * (1f - darkGuard) + localWhite * darkGuard)
+
+                    val nr = (normR[idx] / effWhite).coerceIn(0f, 1.2f)
+                    val ng = (normG[idx] / effWhite).coerceIn(0f, 1.2f)
+                    val nb = (normB[idx] / effWhite).coerceIn(0f, 1.2f)
+
+                    val lum = 0.299f * nr + 0.587f * ng + 0.114f * nb
+                    val maxC = max(nr, max(ng, nb))
+                    val minC = min(nr, min(ng, nb))
+                    val chroma = maxC - minC
+                    val cw = ((chroma - 0.08f) / 0.12f).coerceIn(0f, 1f)
+
+                    val li = ((lum / 1.2f) * 511f).toInt().coerceIn(0, 511)
+
+                    // Neutral text & paper path.
+                    val nTargetLum = neutralInkLut[li]
+                    val nScale = if (lum > 0.005f) nTargetLum / lum else 1f
+                    var nR = (nr * nScale).coerceIn(0f, 1f)
+                    var nG = (ng * nScale).coerceIn(0f, 1f)
+                    var nB = (nb * nScale).coerceIn(0f, 1f)
+                    if (lum > 0.78f && chroma < 0.09f) {
+                        val desat = (((lum - 0.78f) / 0.08f).coerceIn(0f, 1f) *
+                            ((0.09f - chroma) / 0.09f).coerceIn(0f, 1f)).coerceIn(0f, 1f)
+                        nR = nR * (1f - desat) + nTargetLum * desat
+                        nG = nG * (1f - desat) + nTargetLum * desat
+                        nB = nB * (1f - desat) + nTargetLum * desat
+                    }
+
+                    // Colored graphics / banners / stamps path.
+                    var rOut = nR
+                    var gOut = nG
+                    var bOut = nB
+                    if (cw > 0.001f) {
+                        val cTargetLum = colorCurveLut[li]
+                        val cScale = if (lum > 0.005f) cTargetLum / lum else 1f
+                        val crRaw = (nr * cScale).coerceIn(0f, 1f)
+                        val cgRaw = (ng * cScale).coerceIn(0f, 1f)
+                        val cbRaw = (nb * cScale).coerceIn(0f, 1f)
+                        val cm = 0.299f * crRaw + 0.587f * cgRaw + 0.114f * cbRaw
+                        val cR = (cm + (crRaw - cm) * 1.22f).coerceIn(0f, 1f)
+                        val cG = (cm + (cgRaw - cm) * 1.22f).coerceIn(0f, 1f)
+                        val cB = (cm + (cbRaw - cm) * 1.22f).coerceIn(0f, 1f)
+                        rOut = nR * (1f - cw) + cR * cw
+                        gOut = nG * (1f - cw) + cG * cw
+                        bOut = nB * (1f - cw) + cB * cw
+                    }
+
+                    val rr = (rOut * 255f).roundToInt().coerceIn(0, 255)
+                    val gg = (gOut * 255f).roundToInt().coerceIn(0, 255)
+                    val bb = (bOut * 255f).roundToInt().coerceIn(0, 255)
+                    out[idx++] = (0xFF shl 24) or (rr shl 16) or (gg shl 8) or bb
+                }
+            }
+
+            // Separable 5-tap Gaussian ([1, 4, 6, 4, 1] / 16) thresholded unsharp mask.
+            return unsharpMask5x5(out, w, h, amount = 0.85f, threshold = 5)
+        }
+
+        fun unsharpMask5x5(
+            pixels: IntArray,
+            w: Int,
+            h: Int,
+            amount: Float,
+            threshold: Int,
+        ): IntArray {
+            val n = w * h
+            val tmpR = FloatArray(n)
+            val tmpG = FloatArray(n)
+            val tmpB = FloatArray(n)
+
+            // Horizontal pass [1, 4, 6, 4, 1] / 16.
+            for (y in 0 until h) {
+                val row = y * w
+                for (x in 0 until w) {
+                    val p0 = pixels[row + max(0, x - 2)]
+                    val p1 = pixels[row + max(0, x - 1)]
+                    val p2 = pixels[row + x]
+                    val p3 = pixels[row + min(w - 1, x + 1)]
+                    val p4 = pixels[row + min(w - 1, x + 2)]
+                    val i = row + x
+                    tmpR[i] = (((p0 shr 16) and 0xFF) + ((p1 shr 16) and 0xFF) * 4 + ((p2 shr 16) and 0xFF) * 6 + ((p3 shr 16) and 0xFF) * 4 + ((p4 shr 16) and 0xFF)) * 0.0625f
+                    tmpG[i] = (((p0 shr 8) and 0xFF) + ((p1 shr 8) and 0xFF) * 4 + ((p2 shr 8) and 0xFF) * 6 + ((p3 shr 8) and 0xFF) * 4 + ((p4 shr 8) and 0xFF)) * 0.0625f
+                    tmpB[i] = ((p0 and 0xFF) + (p1 and 0xFF) * 4 + (p2 and 0xFF) * 6 + (p3 and 0xFF) * 4 + (p4 and 0xFF)) * 0.0625f
+                }
+            }
+
+            // Vertical pass + thresholded unsharp combine.
+            val out = IntArray(n)
+            for (y in 0 until h) {
+                val r0 = max(0, y - 2) * w
+                val r1 = max(0, y - 1) * w
+                val r2 = y * w
+                val r3 = min(h - 1, y + 1) * w
+                val r4 = min(h - 1, y + 2) * w
+                for (x in 0 until w) {
+                    val ci = r2 + x
+                    val c = pixels[ci]
+                    val cR = (c shr 16) and 0xFF
+                    val cG = (c shr 8) and 0xFF
+                    val cB = c and 0xFF
+
+                    val bR = (tmpR[r0 + x] + tmpR[r1 + x] * 4f + tmpR[ci] * 6f + tmpR[r3 + x] * 4f + tmpR[r4 + x]) * 0.0625f
+                    val bG = (tmpG[r0 + x] + tmpG[r1 + x] * 4f + tmpG[ci] * 6f + tmpG[r3 + x] * 4f + tmpG[r4 + x]) * 0.0625f
+                    val bB = (tmpB[r0 + x] + tmpB[r1 + x] * 4f + tmpB[ci] * 6f + tmpB[r3 + x] * 4f + tmpB[r4 + x]) * 0.0625f
+
+                    val dR = cR - bR
+                    val dG = cG - bG
+                    val dB = cB - bB
+                    val oR = if (abs(dR) < threshold) cR else (cR + dR * amount).roundToInt().coerceIn(0, 255)
+                    val oG = if (abs(dG) < threshold) cG else (cG + dG * amount).roundToInt().coerceIn(0, 255)
+                    val oB = if (abs(dB) < threshold) cB else (cB + dB * amount).roundToInt().coerceIn(0, 255)
+                    out[ci] = (0xFF shl 24) or (oR shl 16) or (oG shl 8) or oB
+                }
+            }
+            return out
+        }
     }
 
     private var env: OrtEnvironment? = null
     private var gcSession: OrtSession? = null
     private var gcInputName: String = "input"
     private var initAttempted = false
-
-    // Precomputed 512-entry LUT for Curve B (verified visually on both real pages).
-    private val curveLut: FloatArray = FloatArray(512) { i ->
-        val lum = (i / 511f) * 1.1f
-        val blackPt = 0.18f
-        val whitePt = 0.94f
-        val gamma = 1.65f
-        val t = ((lum - blackPt) / (whitePt - blackPt)).coerceIn(0f, 1f)
-        val tf = t.toDouble().pow(gamma.toDouble()).toFloat()
-        val pb = ((lum - 0.90f) / (whitePt - 0.90f)).coerceIn(0f, 1f)
-        (tf * (1f - pb * 0.75f) + pb * 0.75f).coerceIn(0f, 1f)
-    }
 
     @Synchronized
     fun ensureInitialized(): Boolean {
@@ -85,7 +325,7 @@ class GcdrNetEnhancer(private val context: Context) {
 
     /**
      * Removes shadows using GC-Net at full camera resolution.
-     * - `applyEnhanceCurve == true` -> **Enhance**: spotless white paper, deep black ink, crisp colors.
+     * - `applyEnhanceCurve == true` -> **Enhance**: spotless `#FFFFFF` paper, jet-black ink, crisp colors.
      * - `applyEnhanceCurve == false` -> **No Shadow**: natural soft shadow-free photo.
      */
     @Synchronized
@@ -148,7 +388,6 @@ class GcdrNetEnhancer(private val context: Context) {
                 gcTensor.close()
             }
 
-            // Build unpadded low-res shadow map Bitmap and upsample smoothly to FULL camera res.
             val shSmallPx = IntArray(rawW * rawH)
             for (y in 0 until rawH) {
                 val sRow = (y + padH) * mW + padW
@@ -177,7 +416,9 @@ class GcdrNetEnhancer(private val context: Context) {
             shFullBmp.getPixels(shPx, 0, origW, 0, 0, origW, origH)
             shFullBmp.recycle()
 
-            val outPx = IntArray(n)
+            val normR = FloatArray(n)
+            val normG = FloatArray(n)
+            val normB = FloatArray(n)
             for (i in 0 until n) {
                 val oc = origPx[i]
                 val sc = shPx[i]
@@ -187,36 +428,22 @@ class GcdrNetEnhancer(private val context: Context) {
                 val sR = max(0.04f, ((sc shr 16) and 0xFF) / 255f)
                 val sG = max(0.04f, ((sc shr 8) and 0xFF) / 255f)
                 val sB = max(0.04f, (sc and 0xFF) / 255f)
-
-                val nr = (oR / sR).coerceIn(0f, 1.1f)
-                val ng = (oG / sG).coerceIn(0f, 1.1f)
-                val nb = (oB / sB).coerceIn(0f, 1.1f)
-
-                if (!applyEnhanceCurve) {
-                    val rr = (nr * 255f).roundToInt().coerceIn(0, 255)
-                    val gg = (ng * 255f).roundToInt().coerceIn(0, 255)
-                    val bb = (nb * 255f).roundToInt().coerceIn(0, 255)
-                    outPx[i] = (0xFF shl 24) or (rr shl 16) or (gg shl 8) or bb
-                } else {
-                    val lum = 0.299f * nr + 0.587f * ng + 0.114f * nb
-                    val li = ((lum / 1.1f) * 511f).toInt().coerceIn(0, 511)
-                    val scaleL = if (lum > 0.005f) curveLut[li] / lum else 1f
-                    var r = nr * scaleL * 255f
-                    var g = ng * scaleL * 255f
-                    var b = nb * scaleL * 255f
-
-                    val maxC = max(r, max(g, b))
-                    val minC = min(r, min(g, b))
-                    val sat = if ((maxC - minC) > 12f) 1.18f else 1f
-                    val m = 0.299f * r + 0.587f * g + 0.114f * b
-                    val rr = (m + (r - m) * sat).roundToInt().coerceIn(0, 255)
-                    val gg = (m + (g - m) * sat).roundToInt().coerceIn(0, 255)
-                    val bb = (m + (b - m) * sat).roundToInt().coerceIn(0, 255)
-                    outPx[i] = (0xFF shl 24) or (rr shl 16) or (gg shl 8) or bb
-                }
+                normR[i] = (oR / sR).coerceIn(0f, 1.2f)
+                normG[i] = (oG / sG).coerceIn(0f, 1.2f)
+                normB[i] = (oB / sB).coerceIn(0f, 1.2f)
             }
 
-            val finalPx = if (applyEnhanceCurve) unsharpMask(outPx, origW, origH, 0.55f) else outPx
+            val finalPx = if (!applyEnhanceCurve) {
+                IntArray(n) { i ->
+                    val rr = (normR[i] * 255f).roundToInt().coerceIn(0, 255)
+                    val gg = (normG[i] * 255f).roundToInt().coerceIn(0, 255)
+                    val bb = (normB[i] * 255f).roundToInt().coerceIn(0, 255)
+                    (0xFF shl 24) or (rr shl 16) or (gg shl 8) or bb
+                }
+            } else {
+                applyChromaAwareEnhance(normR, normG, normB, origW, origH)
+            }
+
             val result = Bitmap.createBitmap(finalPx, origW, origH, Bitmap.Config.ARGB_8888)
             Log.i(TAG, "gcnet ${origW}x${origH} (curve=$applyEnhanceCurve net=${mW}x${mH}) done in ${System.currentTimeMillis() - t0} ms")
             result
@@ -224,36 +451,6 @@ class GcdrNetEnhancer(private val context: Context) {
             Log.e(TAG, "GC-Net enhance failed: ${t.message}", t)
             null
         }
-    }
-
-    private fun unsharpMask(pixels: IntArray, w: Int, h: Int, amount: Float): IntArray {
-        val out = IntArray(w * h)
-        for (y in 0 until h) {
-            val yc = y * w
-            val ym = max(0, y - 1) * w
-            val yp = min(h - 1, y + 1) * w
-            for (x in 0 until w) {
-                val xm = max(0, x - 1)
-                val xp = min(w - 1, x + 1)
-                val ci = yc + x
-                val c = pixels[ci]
-                val t = pixels[ym + x]
-                val b = pixels[yp + x]
-                val l = pixels[yc + xm]
-                val r = pixels[yc + xp]
-                val cR = (c shr 16) and 0xFF
-                val cG = (c shr 8) and 0xFF
-                val cB = c and 0xFF
-                val bR = (cR * 4 + ((t shr 16) and 0xFF) + ((b shr 16) and 0xFF) + ((l shr 16) and 0xFF) + ((r shr 16) and 0xFF)) * 0.125f
-                val bG = (cG * 4 + ((t shr 8) and 0xFF) + ((b shr 8) and 0xFF) + ((l shr 8) and 0xFF) + ((r shr 8) and 0xFF)) * 0.125f
-                val bB = (cB * 4 + (t and 0xFF) + (b and 0xFF) + (l and 0xFF) + (r and 0xFF)) * 0.125f
-                val oR = (cR + (cR - bR) * amount).roundToInt().coerceIn(0, 255)
-                val oG = (cG + (cG - bG) * amount).roundToInt().coerceIn(0, 255)
-                val oB = (cB + (cB - bB) * amount).roundToInt().coerceIn(0, 255)
-                out[ci] = (0xFF shl 24) or (oR shl 16) or (oG shl 8) or oB
-            }
-        }
-        return out
     }
 
     @Synchronized

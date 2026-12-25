@@ -10,7 +10,9 @@ import java.nio.ByteOrder
 import java.nio.MappedByteBuffer
 import java.nio.channels.FileChannel
 import kotlin.math.abs
+import kotlin.math.acos
 import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
@@ -40,8 +42,79 @@ class DocCornerDetector(private val context: Context) {
         private const val INV_STD_R = 1f / 0.229f
         private const val INV_STD_G = 1f / 0.224f
         private const val INV_STD_B = 1f / 0.225f
-        const val MIN_CONFIDENCE = 0.80f
+        const val MIN_CONFIDENCE = 0.58f
         private val DEFAULT_QUAD = floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f)
+
+        /**
+         * Strict geometry sanity check to eliminate collapsed edges, triangles,
+         * acute spikes, or implausible full-frame/tiny quads.
+         */
+        fun isValidGeometry(q: FloatArray): Boolean {
+            if (q.size != 8) return false
+            for (v in q) {
+                if (!v.isFinite() || v < -0.02f || v > 1.02f) return false
+            }
+            if (!isConvex(q)) return false
+            val area = quadArea(q)
+            if (!area.isFinite() || area < 0.10f || area > 0.97f) return false
+
+            val sides = FloatArray(4) { i ->
+                val a = i * 2
+                val b = ((i + 1) % 4) * 2
+                hypot(q[b] - q[a], q[b + 1] - q[a + 1])
+            }
+            for (s in sides) {
+                if (!s.isFinite() || s < 0.14f) return false
+            }
+
+            // Opposite side length ratio <= 2.6x (prevents collapsed trapezoids).
+            val ratioTB = max(sides[0], sides[2]) / max(1e-5f, min(sides[0], sides[2]))
+            val ratioLR = max(sides[1], sides[3]) / max(1e-5f, min(sides[1], sides[3]))
+            if (ratioTB > 2.6f || ratioLR > 2.6f) return false
+
+            // Every interior corner angle must lie within [48°, 132°].
+            for (i in 0 until 4) {
+                val prev = ((i + 3) % 4) * 2
+                val cur = i * 2
+                val next = ((i + 1) % 4) * 2
+                val ux = q[prev] - q[cur]
+                val uy = q[prev + 1] - q[cur + 1]
+                val vx = q[next] - q[cur]
+                val vy = q[next + 1] - q[cur + 1]
+                val denom = max(1e-6f, hypot(ux, uy) * hypot(vx, vy))
+                val cosA = ((ux * vx + uy * vy) / denom).coerceIn(-1f, 1f)
+                val deg = Math.toDegrees(acos(cosA.toDouble())).toFloat()
+                if (!deg.isFinite() || deg < 48f || deg > 132f) return false
+            }
+            return true
+        }
+
+        private fun quadArea(q: FloatArray): Float {
+            var sum = 0f
+            for (i in 0 until 4) {
+                val j = (i + 1) % 4
+                sum += q[i * 2] * q[j * 2 + 1] - q[j * 2] * q[i * 2 + 1]
+            }
+            return abs(sum) * 0.5f
+        }
+
+        private fun isConvex(q: FloatArray): Boolean {
+            var sign = 0f
+            for (i in 0 until 4) {
+                val a = i * 2
+                val b = ((i + 1) % 4) * 2
+                val c = ((i + 2) % 4) * 2
+                val cross = (q[b] - q[a]) * (q[c + 1] - q[b + 1]) -
+                    (q[b + 1] - q[a + 1]) * (q[c] - q[b])
+                if (abs(cross) < 1e-6f) return false
+                if (sign == 0f) {
+                    sign = cross
+                } else if (sign * cross < 0f) {
+                    return false
+                }
+            }
+            return true
+        }
     }
 
     private var interpreter: Interpreter? = null
@@ -206,9 +279,8 @@ class DocCornerDetector(private val context: Context) {
             ordered[3][0], ordered[3][1],
         )
 
-        val area = quadArea(quad)
-        if (!area.isFinite() || area < 0.08f || area > 0.98f || !isConvex(quad)) {
-            return CornerDetectionResult(false, score * 0.5f, DEFAULT_QUAD)
+        if (!isValidGeometry(quad)) {
+            return CornerDetectionResult(false, score * 0.4f, DEFAULT_QUAD)
         }
         return CornerDetectionResult(true, score, quad)
     }
@@ -221,33 +293,6 @@ class DocCornerDetector(private val context: Context) {
         val bl = rem.first()
         val tr = rem.last()
         return arrayOf(tl, tr, br, bl)
-    }
-
-    private fun quadArea(q: FloatArray): Float {
-        var sum = 0f
-        for (i in 0 until 4) {
-            val j = (i + 1) % 4
-            sum += q[i * 2] * q[j * 2 + 1] - q[j * 2] * q[i * 2 + 1]
-        }
-        return abs(sum) * 0.5f
-    }
-
-    private fun isConvex(q: FloatArray): Boolean {
-        var sign = 0f
-        for (i in 0 until 4) {
-            val a = i * 2
-            val b = ((i + 1) % 4) * 2
-            val c = ((i + 2) % 4) * 2
-            val cross = (q[b] - q[a]) * (q[c + 1] - q[b + 1]) -
-                (q[b + 1] - q[a + 1]) * (q[c] - q[b])
-            if (abs(cross) < 1e-6f) return false
-            if (sign == 0f) {
-                sign = cross
-            } else if (sign * cross < 0f) {
-                return false
-            }
-        }
-        return true
     }
 
     private fun loadModelFile(assetName: String): MappedByteBuffer {

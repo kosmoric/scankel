@@ -1257,10 +1257,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: _FilesActionTile(
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.create_new_folder_rounded,
                       size: 25,
-                      color: Color(0xFF4D89F2),
+                      color: cs.primary,
                     ),
                     label: l10n.newFolder,
                     onTap: _createFolder,

@@ -105,8 +105,9 @@ class NativeFastImage {
     required int quarterTurns,
     required List<DocumentFilter> filterOrder,
     QuadPoints? quad,
+    QuadPoints? fallbackQuad,
     bool autoDetectQuad = false,
-    int previewMaxDim = 1080,
+    int previewMaxDim = 1600,
     int thumbMaxDim = 160,
   }) async {
     if (!isSupported) return null;
@@ -121,6 +122,8 @@ class NativeFastImage {
           'thumbMaxDim': thumbMaxDim,
           'autoDetectQuad': autoDetectQuad,
           if (quad != null && !quad.isFullFrame) 'quad': _quadToList(quad),
+          if (fallbackQuad != null && !fallbackQuad.isFullFrame)
+            'fallbackQuad': _quadToList(fallbackQuad),
           'filterOrder': filterOrder.map((f) => f.name).toList(),
         },
       );

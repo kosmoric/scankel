@@ -92,8 +92,9 @@ class ImagePipeline {
     required QuadPoints cropQuad,
     required FilterParams initialParams,
     required List<DocumentFilter> filterOrder,
+    QuadPoints? fallbackQuad,
     bool autoDetectQuad = false,
-    int previewMaxDim = 1080,
+    int previewMaxDim = 1600,
     int thumbMaxDim = 160,
   }) async {
     if (initialParams.brightness.abs() < 0.01 &&
@@ -105,6 +106,9 @@ class ImagePipeline {
         quarterTurns: initialParams.quarterTurns,
         filterOrder: filterOrder,
         quad: cropQuad.isFullFrame ? null : cropQuad,
+        fallbackQuad: (fallbackQuad != null && !fallbackQuad.isFullFrame)
+            ? fallbackQuad
+            : null,
         autoDetectQuad: autoDetectQuad && cropQuad.isFullFrame,
         previewMaxDim: previewMaxDim,
         thumbMaxDim: thumbMaxDim,
@@ -160,7 +164,7 @@ class ImagePipeline {
           : ImageFilters.apply(base, fp);
       final previewJpg = identical(previewImg, base)
           ? baseJpg
-          : Uint8List.fromList(img.encodeJpg(previewImg, quality: 82));
+          : Uint8List.fromList(img.encodeJpg(previewImg, quality: 88));
 
       final thumbBase = _makeThumbnail(base, thumbMaxDim);
       final thumbs = <DocumentFilter, Uint8List>{};
@@ -243,6 +247,7 @@ class ImagePipeline {
     required Uint8List croppedBaseBytes,
     required FilterParams filterParams,
     int maxDim = AppConstants.previewMaxDim,
+    int jpegQuality = 88,
   }) async {
     if (filterParams.brightness.abs() < 0.01 &&
         filterParams.contrast.abs() < 0.01 &&
@@ -252,7 +257,7 @@ class ImagePipeline {
         filter: filterParams.filter,
         quarterTurns: filterParams.quarterTurns,
         maxDim: maxDim,
-        jpegQuality: 84,
+        jpegQuality: jpegQuality,
       );
       if (nativeBytes != null) return nativeBytes;
     }
@@ -267,7 +272,7 @@ class ImagePipeline {
               : img.copyResize(decoded, height: maxDim, interpolation: img.Interpolation.linear))
           : decoded;
       final filtered = ImageFilters.apply(base, FilterParams.fromJson(filterJson));
-      return Uint8List.fromList(img.encodeJpg(filtered, quality: 82));
+      return Uint8List.fromList(img.encodeJpg(filtered, quality: jpegQuality));
     });
   }
 

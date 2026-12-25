@@ -275,24 +275,14 @@ class ImageFilters {
       bgLuma[i] = 0.299 * dR[i] + 0.587 * dG[i] + 0.114 * dB[i];
     }
     bgLuma.sort();
-    final paperRef = math.max(65.0, bgLuma[(nG * 0.90).floor().clamp(0, nG - 1)]);
-
-    const blackPt = 0.25;
-    const whiteSnap = 0.935;
-    const gamma = 1.38;
-    final curveLut = Float32List(512);
-    for (int i = 0; i < 512; i++) {
-      final lum = (i / 511.0) * 1.2;
-      final t = ((lum - blackPt) / (whiteSnap - blackPt)).clamp(0.0, 1.0);
-      final mapped = math.pow(t, gamma).toDouble();
-      final paperBoost = ((lum - 0.90) / (whiteSnap - 0.90)).clamp(0.0, 1.0);
-      curveLut[i] = (mapped * (1.0 - paperBoost * 0.65) + paperBoost * 0.65)
-          .clamp(0.0, 1.0);
-    }
+    final paperRef = math.max(65.0, bgLuma[(nG * 0.88).floor().clamp(0, nG - 1)]);
 
     final invW = w > 1 ? 1.0 / (w - 1) : 0.0;
     final invH = h > 1 ? 1.0 / (h - 1) : 0.0;
-    final outRgb = Uint8List(w * h * 3);
+    final normR = Float32List(w * h);
+    final normG = Float32List(w * h);
+    final normB = Float32List(w * h);
+    int pIdx = 0;
     int idx = 0;
     for (int y = 0; y < h; y++) {
       final v = y * invH;
@@ -307,34 +297,211 @@ class ImageFilters {
         final effG = math.max(35.0, paperRef * (1.0 - darkMask) + bgG * darkMask);
         final effB = math.max(35.0, paperRef * (1.0 - darkMask) + bgB * darkMask);
 
-        final nr = (rgb[idx] / effR).clamp(0.0, 1.2);
-        final ng = (rgb[idx + 1] / effG).clamp(0.0, 1.2);
-        final nb = (rgb[idx + 2] / effB).clamp(0.0, 1.2);
-
-        final lum = 0.299 * nr + 0.587 * ng + 0.114 * nb;
-        final li = ((lum / 1.2) * 511.0).toInt().clamp(0, 511);
-        final sc = lum > 0.005 ? curveLut[li] / lum : 1.0;
-        double r = nr * sc * 255.0;
-        double g = ng * sc * 255.0;
-        double b = nb * sc * 255.0;
-
-        final maxC = r > g ? (r > b ? r : b) : (g > b ? g : b);
-        final minC = r < g ? (r < b ? r : b) : (g < b ? g : b);
-        final sat = (maxC - minC) > 14.0 ? 1.16 : 1.0;
-        final m = 0.299 * r + 0.587 * g + 0.114 * b;
-        final rr = (m + (r - m) * sat).round();
-        final gg = (m + (g - m) * sat).round();
-        final bb = (m + (b - m) * sat).round();
-
-        outRgb[idx] = rr < 0 ? 0 : (rr > 255 ? 255 : rr);
-        outRgb[idx + 1] = gg < 0 ? 0 : (gg > 255 ? 255 : gg);
-        outRgb[idx + 2] = bb < 0 ? 0 : (bb > 255 ? 255 : bb);
+        normR[pIdx] = (rgb[idx] / effR).clamp(0.0, 1.2);
+        normG[pIdx] = (rgb[idx + 1] / effG).clamp(0.0, 1.2);
+        normB[pIdx] = (rgb[idx + 2] / effB).clamp(0.0, 1.2);
+        pIdx++;
         idx += 3;
       }
     }
 
-    final sharp = _applyUnsharpMaskRgb(outRgb, w, h, amount: 0.72);
+    // 2. Adaptive local white-point calibration (~120px 85th-percentile proxy).
+    final wpScale = math.min(1.0, 120.0 / maxSide);
+    final wgW = math.max(12, (w * wpScale).round());
+    final wgH = math.max(12, (h * wpScale).round());
+    final wpN = wgW * wgH;
+    final wpGrid = Float32List(wpN);
+    final samples = Float32List(25);
+    final wcW = w / wgW;
+    final wcH = h / wgH;
+    for (int gy = 0; gy < wgH; gy++) {
+      final y0 = (gy * wcH).floor().clamp(0, h - 1);
+      final y1 = math.min(h, math.max(y0 + 1, ((gy + 1) * wcH).floor()));
+      final sy = math.max(1, (y1 - y0) ~/ 5);
+      for (int gx = 0; gx < wgW; gx++) {
+        final x0 = (gx * wcW).floor().clamp(0, w - 1);
+        final x1 = math.min(w, math.max(x0 + 1, ((gx + 1) * wcW).floor()));
+        final sx = math.max(1, (x1 - x0) ~/ 5);
+        int cnt = 0;
+        for (int y = y0; y < y1 && cnt < 25; y += sy) {
+          final row = y * w;
+          for (int x = x0; x < x1 && cnt < 25; x += sx) {
+            final i = row + x;
+            samples[cnt++] = 0.299 * normR[i] + 0.587 * normG[i] + 0.114 * normB[i];
+          }
+        }
+        if (cnt > 0) {
+          final sub = samples.sublist(0, cnt)..sort();
+          wpGrid[gy * wgW + gx] =
+              sub[((cnt - 1) * 0.85).round().clamp(0, cnt - 1)].clamp(0.25, 1.2);
+        } else {
+          wpGrid[gy * wgW + gx] = 1.0;
+        }
+      }
+    }
+    final wpTmp = Float32List(wpN);
+    for (int pass = 0; pass < 2; pass++) {
+      for (int y = 0; y < wgH; y++) {
+        final row = y * wgW;
+        for (int x = 0; x < wgW; x++) {
+          double sum = 0;
+          for (int k = -2; k <= 2; k++) {
+            sum += wpGrid[row + (x + k).clamp(0, wgW - 1)];
+          }
+          wpTmp[row + x] = sum / 5.0;
+        }
+      }
+      for (int y = 0; y < wgH; y++) {
+        for (int x = 0; x < wgW; x++) {
+          double sum = 0;
+          for (int k = -2; k <= 2; k++) {
+            sum += wpTmp[(y + k).clamp(0, wgH - 1) * wgW + x];
+          }
+          wpGrid[y * wgW + x] = sum / 5.0;
+        }
+      }
+    }
+    final wpSorted = Float32List.fromList(wpGrid)..sort();
+    final wpGlobal = math.max(0.55, wpSorted[(wpN * 0.82).floor().clamp(0, wpN - 1)]);
+
+    // 3. Chroma-aware dual-curve tone mapping (spotless #FFFFFF + jet-black ink + rich colors).
+    final neutralLut = Float32List(512);
+    final colorLut = Float32List(512);
+    for (int i = 0; i < 512; i++) {
+      final lum = (i / 511.0) * 1.2;
+      if (lum >= 0.83) {
+        neutralLut[i] = 1.0;
+      } else {
+        final t = ((lum - 0.28) / 0.55).clamp(0.0, 1.0);
+        final g = math.pow(t, 1.85).toDouble();
+        final s = t * t * (3.0 - 2.0 * t);
+        neutralLut[i] = (g * 0.65 + s * 0.35).clamp(0.0, 1.0);
+      }
+      final ct = ((lum - 0.10) / (0.96 - 0.10)).clamp(0.0, 1.0);
+      colorLut[i] = math.pow(ct, 1.15).toDouble().clamp(0.0, 1.0);
+    }
+
+    final outRgb = Uint8List(w * h * 3);
+    pIdx = 0;
+    idx = 0;
+    for (int y = 0; y < h; y++) {
+      final v = y * invH;
+      for (int x = 0; x < w; x++) {
+        final u = x * invW;
+        final lw = _sampleBilinear(wpGrid, wgW, wgH, u, v);
+        final guard = ((lw / wpGlobal - 0.45) / 0.35).clamp(0.30, 1.0);
+        final effW = math.max(0.35, wpGlobal * (1.0 - guard) + lw * guard);
+
+        final nr = (normR[pIdx] / effW).clamp(0.0, 1.2);
+        final ng = (normG[pIdx] / effW).clamp(0.0, 1.2);
+        final nb = (normB[pIdx] / effW).clamp(0.0, 1.2);
+        pIdx++;
+
+        final lum = 0.299 * nr + 0.587 * ng + 0.114 * nb;
+        final maxC = nr > ng ? (nr > nb ? nr : nb) : (ng > nb ? ng : nb);
+        final minC = nr < ng ? (nr < nb ? nr : nb) : (ng < nb ? ng : nb);
+        final chroma = maxC - minC;
+        final cw = ((chroma - 0.08) / 0.12).clamp(0.0, 1.0);
+        final li = ((lum / 1.2) * 511.0).toInt().clamp(0, 511);
+
+        final nLum = neutralLut[li];
+        final nSc = lum > 0.005 ? nLum / lum : 1.0;
+        var nR = (nr * nSc).clamp(0.0, 1.0);
+        var nG = (ng * nSc).clamp(0.0, 1.0);
+        var nB = (nb * nSc).clamp(0.0, 1.0);
+        if (lum > 0.78 && chroma < 0.09) {
+          final desat = (((lum - 0.78) / 0.08).clamp(0.0, 1.0) *
+                  ((0.09 - chroma) / 0.09).clamp(0.0, 1.0))
+              .clamp(0.0, 1.0);
+          nR = nR * (1.0 - desat) + nLum * desat;
+          nG = nG * (1.0 - desat) + nLum * desat;
+          nB = nB * (1.0 - desat) + nLum * desat;
+        }
+
+        double rOut = nR;
+        double gOut = nG;
+        double bOut = nB;
+        if (cw > 0.001) {
+          final cLum = colorLut[li];
+          final cSc = lum > 0.005 ? cLum / lum : 1.0;
+          final crRaw = (nr * cSc).clamp(0.0, 1.0);
+          final cgRaw = (ng * cSc).clamp(0.0, 1.0);
+          final cbRaw = (nb * cSc).clamp(0.0, 1.0);
+          final cm = 0.299 * crRaw + 0.587 * cgRaw + 0.114 * cbRaw;
+          final cR = (cm + (crRaw - cm) * 1.22).clamp(0.0, 1.0);
+          final cG = (cm + (cgRaw - cm) * 1.22).clamp(0.0, 1.0);
+          final cB = (cm + (cbRaw - cm) * 1.22).clamp(0.0, 1.0);
+          rOut = nR * (1.0 - cw) + cR * cw;
+          gOut = nG * (1.0 - cw) + cG * cw;
+          bOut = nB * (1.0 - cw) + cB * cw;
+        }
+
+        outRgb[idx] = (rOut * 255.0).round().clamp(0, 255);
+        outRgb[idx + 1] = (gOut * 255.0).round().clamp(0, 255);
+        outRgb[idx + 2] = (bOut * 255.0).round().clamp(0, 255);
+        idx += 3;
+      }
+    }
+
+    // 4. Separable 5-tap Gaussian ([1, 4, 6, 4, 1] / 16) thresholded unsharp mask.
+    final sharp = _applyUnsharpMask5x5Rgb(outRgb, w, h, amount: 0.85, threshold: 5);
     return _rgbBytesToImage(sharp, w, h);
+  }
+
+  static Uint8List _applyUnsharpMask5x5Rgb(
+    Uint8List rgb,
+    int w,
+    int h, {
+    required double amount,
+    required int threshold,
+  }) {
+    final n = w * h;
+    final tmpR = Float32List(n);
+    final tmpG = Float32List(n);
+    final tmpB = Float32List(n);
+    final rowBytes = w * 3;
+
+    for (int y = 0; y < h; y++) {
+      final rOff = y * rowBytes;
+      final gRow = y * w;
+      for (int x = 0; x < w; x++) {
+        final i0 = rOff + (x - 2).clamp(0, w - 1) * 3;
+        final i1 = rOff + (x - 1).clamp(0, w - 1) * 3;
+        final i2 = rOff + x * 3;
+        final i3 = rOff + (x + 1).clamp(0, w - 1) * 3;
+        final i4 = rOff + (x + 2).clamp(0, w - 1) * 3;
+        final gi = gRow + x;
+        tmpR[gi] = (rgb[i0] + rgb[i1] * 4 + rgb[i2] * 6 + rgb[i3] * 4 + rgb[i4]) * 0.0625;
+        tmpG[gi] = (rgb[i0 + 1] + rgb[i1 + 1] * 4 + rgb[i2 + 1] * 6 + rgb[i3 + 1] * 4 + rgb[i4 + 1]) * 0.0625;
+        tmpB[gi] = (rgb[i0 + 2] + rgb[i1 + 2] * 4 + rgb[i2 + 2] * 6 + rgb[i3 + 2] * 4 + rgb[i4 + 2]) * 0.0625;
+      }
+    }
+
+    final out = Uint8List(n * 3);
+    for (int y = 0; y < h; y++) {
+      final r0 = (y - 2).clamp(0, h - 1) * w;
+      final r1 = (y - 1).clamp(0, h - 1) * w;
+      final r2 = y * w;
+      final r3 = (y + 1).clamp(0, h - 1) * w;
+      final r4 = (y + 2).clamp(0, h - 1) * w;
+      for (int x = 0; x < w; x++) {
+        final gi = r2 + x;
+        final ci = gi * 3;
+        final cR = rgb[ci];
+        final cG = rgb[ci + 1];
+        final cB = rgb[ci + 2];
+        final bR = (tmpR[r0 + x] + tmpR[r1 + x] * 4 + tmpR[gi] * 6 + tmpR[r3 + x] * 4 + tmpR[r4 + x]) * 0.0625;
+        final bG = (tmpG[r0 + x] + tmpG[r1 + x] * 4 + tmpG[gi] * 6 + tmpG[r3 + x] * 4 + tmpG[r4 + x]) * 0.0625;
+        final bB = (tmpB[r0 + x] + tmpB[r1 + x] * 4 + tmpB[gi] * 6 + tmpB[r3 + x] * 4 + tmpB[r4 + x]) * 0.0625;
+        final dR = cR - bR;
+        final dG = cG - bG;
+        final dB = cB - bB;
+        out[ci] = dR.abs() < threshold ? cR : (cR + dR * amount).round().clamp(0, 255);
+        out[ci + 1] = dG.abs() < threshold ? cG : (cG + dG * amount).round().clamp(0, 255);
+        out[ci + 2] = dB.abs() < threshold ? cB : (cB + dB * amount).round().clamp(0, 255);
+      }
+    }
+    return out;
   }
 
   /// Crisp Black & White: Bradley-Roth integral-image adaptive thresholding

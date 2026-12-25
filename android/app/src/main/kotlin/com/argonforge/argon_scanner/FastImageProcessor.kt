@@ -113,6 +113,8 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
         val autoDetectQuad = call.argument<Boolean>("autoDetectQuad") ?: false
         val passedQuad = call.argument<DoubleArray>("quad")
             ?: (call.argument<List<Double>>("quad")?.toDoubleArray())
+        val fallbackQuad = call.argument<DoubleArray>("fallbackQuad")
+            ?: (call.argument<List<Double>>("fallbackQuad")?.toDoubleArray())
         @Suppress("UNCHECKED_CAST")
         val filterOrder = (call.argument<List<String>>("filterOrder"))
             ?: listOf("magicColor", "original", "shadowRemoval", "crispBw", "grayscale")
@@ -121,12 +123,14 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
             try {
                 val t0 = System.currentTimeMillis()
                 // Decode at higher resolution (>=2048px) BEFORE perspective crop so a book
-                // filling ~50% of the camera view still crops to a razor-sharp ~1080px page!
+                // filling ~50% of the camera view still crops to a razor-sharp page!
                 val decodeCap = max(previewMaxDim * 2, 2048)
                 val upright = decodeUprightDownscaled(bytes, decodeCap)
                     ?: throw IllegalArgumentException("Could not decode image bytes.")
 
-                // Resolve crop quad: explicit passed quad > auto DocCornerNet > full frame.
+                // Resolve crop quad: explicit manual quad > high-res DocCornerNet (>=0.65)
+                // > live preview fallback quad > full frame. Apply edge-snap refinement
+                // on automatically detected/fallback quads.
                 var effectiveQuad: FloatArray? = null
                 if (passedQuad != null && passedQuad.size == 8) {
                     val f = FloatArray(8) { i -> passedQuad[i].toFloat() }
@@ -134,8 +138,14 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
                 } else if (autoDetectQuad) {
                     val det = cornerDetector.detectFromBitmap(upright)
                     Log.i("FastImageProcessor", "Auto quad found=${det.found} conf=${"%.3f".format(det.confidence)}")
-                    if (det.found && !isFullFrameQuad(det.quad)) {
-                        effectiveQuad = det.quad
+                    if (det.found && det.confidence >= 0.65f && !isFullFrameQuad(det.quad)) {
+                        effectiveQuad = refineQuadToEdges(upright, det.quad)
+                    } else if (fallbackQuad != null && fallbackQuad.size == 8) {
+                        val fb = FloatArray(8) { i -> fallbackQuad[i].toFloat() }
+                        if (!isFullFrameQuad(fb) && DocCornerDetector.isValidGeometry(fb)) {
+                            Log.i("FastImageProcessor", "Using live fallback quad with edge-snap")
+                            effectiveQuad = refineQuadToEdges(upright, fb)
+                        }
                     }
                 }
 
@@ -153,13 +163,13 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
                     warped
                 }
 
-                val baseJpg = encodeJpeg(warped, 84)
+                val baseJpg = encodeJpeg(warped, 88)
                 val previewBmp = if (initialFilter == "original" && rotatedBase === warped) {
                     rotatedBase
                 } else {
                     applyFilter(rotatedBase, initialFilter)
                 }
-                val previewJpg = if (previewBmp === warped) baseJpg else encodeJpeg(previewBmp, 84)
+                val previewJpg = if (previewBmp === warped) baseJpg else encodeJpeg(previewBmp, 88)
 
                 val thumbBase = scaleDownIfNeeded(rotatedBase, thumbMaxDim)
                 val thumbs = HashMap<String, ByteArray>(filterOrder.size)
@@ -665,6 +675,143 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
         return Triple(gw, gh, packed)
     }
 
+    /**
+     * Lightweight Sobel edge-snap refinement for still captures.
+     * Nudges each edge along its normal (±3.5% of image size) only when a strong,
+     * coherent border ridge exists parallel to the predicted edge; otherwise keeps
+     * DocCornerNet's edge untouched.
+     */
+    private fun refineQuadToEdges(src: Bitmap, quad: FloatArray): FloatArray {
+        return try {
+            val targetMax = 360f
+            val scale = (targetMax / max(src.width, src.height)).coerceAtMost(1f)
+            val sw = max(64, (src.width * scale).roundToInt())
+            val sh = max(64, (src.height * scale).roundToInt())
+            val small = if (sw == src.width && sh == src.height) src else Bitmap.createScaledBitmap(src, sw, sh, true)
+            val px = IntArray(sw * sh)
+            small.getPixels(px, 0, sw, 0, 0, sw, sh)
+            if (small !== src) small.recycle()
+
+            val gray = FloatArray(sw * sh) { i ->
+                val c = px[i]
+                0.299f * ((c shr 16) and 0xFF) + 0.587f * ((c shr 8) and 0xFF) + 0.114f * (c and 0xFF)
+            }
+
+            // Compute signed Sobel gradients gx, gy.
+            val gx = FloatArray(sw * sh)
+            val gy = FloatArray(sw * sh)
+            for (y in 1 until sh - 1) {
+                val rM = (y - 1) * sw
+                val r0 = y * sw
+                val rP = (y + 1) * sw
+                for (x in 1 until sw - 1) {
+                    val idx = r0 + x
+                    gx[idx] = -gray[rM + x - 1] + gray[rM + x + 1] -
+                        2f * gray[r0 + x - 1] + 2f * gray[r0 + x + 1] -
+                        gray[rP + x - 1] + gray[rP + x + 1]
+                    gy[idx] = -gray[rM + x - 1] - 2f * gray[rM + x] - gray[rM + x + 1] +
+                        gray[rP + x - 1] + 2f * gray[rP + x] + gray[rP + x + 1]
+                }
+            }
+
+            val cx = (quad[0] + quad[2] + quad[4] + quad[6]) * 0.25f
+            val cy = (quad[1] + quad[3] + quad[5] + quad[7]) * 0.25f
+            val maxShiftPx = max(4, (max(sw, sh) * 0.035f).roundToInt())
+
+            // For each edge, find shifted line (px, py) + t*(dx, dy) in normalized coords.
+            val linePts = Array(4) { FloatArray(2) }
+            val lineDirs = Array(4) { FloatArray(2) }
+            var anyMoved = false
+
+            for (i in 0 until 4) {
+                val ax = quad[i * 2]
+                val ay = quad[i * 2 + 1]
+                val bx = quad[((i + 1) % 4) * 2]
+                val by = quad[((i + 1) % 4) * 2 + 1]
+                val ex = bx - ax
+                val ey = by - ay
+                val len = kotlin.math.hypot(ex, ey)
+                if (len < 0.08f) return quad
+
+                val dx = ex / len
+                val dy = ey / len
+                var nx = -dy
+                var ny = dx
+                // Orient normal outward from centroid.
+                val mx = (ax + bx) * 0.5f
+                val my = (ay + by) * 0.5f
+                if (nx * (mx - cx) + ny * (my - cy) < 0f) {
+                    nx = -nx; ny = -ny
+                }
+
+                var bestOffset = 0
+                var bestScore = 0f
+                var baseScore = 0f
+                val samples = 15
+
+                for (off in -maxShiftPx..maxShiftPx) {
+                    val ox = (off * nx) / sw
+                    val oy = (off * ny) / sh
+                    var sum = 0f
+                    var coherent = 0
+                    for (s in 0 until samples) {
+                        val t = 0.12f + 0.76f * (s.toFloat() / (samples - 1))
+                        val ix = ((ax + ex * t + ox) * (sw - 1)).roundToInt()
+                        val iy = ((ay + ey * t + oy) * (sh - 1)).roundToInt()
+                        if (ix !in 1 until sw - 1 || iy !in 1 until sh - 1) continue
+                        val gi = iy * sw + ix
+                        val proj = kotlin.math.abs(gx[gi] * nx + gy[gi] * ny)
+                        sum += proj
+                        if (proj > 22f) coherent++
+                    }
+                    val avg = sum / samples
+                    if (off == 0) baseScore = avg
+                    // Mild preference for staying close to DocCornerNet's edge when tied.
+                    val penalized = avg - kotlin.math.abs(off) * 0.35f
+                    if (coherent >= (samples * 0.6f).toInt() && penalized > bestScore) {
+                        bestScore = penalized
+                        bestOffset = off
+                    }
+                }
+
+                val shiftNorm = if (bestOffset != 0 && bestScore >= max(30f, baseScore * 1.18f)) {
+                    anyMoved = true
+                    bestOffset * 0.85f
+                } else {
+                    0f
+                }
+                linePts[i][0] = ax + (shiftNorm * nx) / sw
+                linePts[i][1] = ay + (shiftNorm * ny) / sh
+                lineDirs[i][0] = dx
+                lineDirs[i][1] = dy
+            }
+
+            if (!anyMoved) return quad
+
+            // Intersect adjacent shifted edges to recover the 4 refined corners.
+            val refined = FloatArray(8)
+            for (i in 0 until 4) {
+                val prev = (i + 3) % 4
+                val p1x = linePts[prev][0]; val p1y = linePts[prev][1]
+                val d1x = lineDirs[prev][0]; val d1y = lineDirs[prev][1]
+                val p2x = linePts[i][0]; val p2y = linePts[i][1]
+                val d2x = lineDirs[i][0]; val d2y = lineDirs[i][1]
+                val det = d1x * d2y - d1y * d2x
+                if (kotlin.math.abs(det) < 1e-4f) return quad
+                val t = ((p2x - p1x) * d2y - (p2y - p1y) * d2x) / det
+                val rx = (p1x + d1x * t).coerceIn(0f, 1f)
+                val ry = (p1y + d1y * t).coerceIn(0f, 1f)
+                if (kotlin.math.hypot(rx - quad[i * 2], ry - quad[i * 2 + 1]) > 0.055f) return quad
+                refined[i * 2] = rx
+                refined[i * 2 + 1] = ry
+            }
+
+            if (DocCornerDetector.isValidGeometry(refined)) refined else quad
+        } catch (_: Throwable) {
+            quad
+        }
+    }
+
     private fun applyMagicColor(src: Bitmap): Bitmap {
         val w = src.width
         val h = src.height
@@ -679,26 +826,13 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
             0.299f * bg[i * 3] + 0.587f * bg[i * 3 + 1] + 0.114f * bg[i * 3 + 2]
         }
         bgLuma.sort()
-        val paperRef = max(65f, bgLuma[(nG * 0.90f).toInt().coerceIn(0, nG - 1)])
-
-        // 2. Text-preserving black/white levels LUT (verified visually on real Kurdish page).
-        //    Instead of snapping >=0.84 to white (which erased thin letters!),
-        //    only pure paper (>0.93) lifts to 255 and gamma=1.38 pushes thin gray ink darker!
-        val blackPt = 0.25f
-        val whiteSnap = 0.935f
-        val gamma = 1.38f
-        val invSpan = 1f / (whiteSnap - blackPt)
-        val curveLut = FloatArray(512) { i ->
-            val lum = (i / 511f) * 1.2f
-            val t = ((lum - blackPt) * invSpan).coerceIn(0f, 1f)
-            val mapped = Math.pow(t.toDouble(), gamma.toDouble()).toFloat()
-            val paperBoost = ((lum - 0.90f) / (whiteSnap - 0.90f)).coerceIn(0f, 1f)
-            (mapped * (1f - paperBoost * 0.65f) + paperBoost * 0.65f).coerceIn(0f, 1f)
-        }
+        val paperRef = max(65f, bgLuma[(nG * 0.88f).toInt().coerceIn(0, nG - 1)])
 
         val invW = if (w > 1) 1f / (w - 1) else 0f
         val invH = if (h > 1) 1f / (h - 1) else 0f
-        val out = IntArray(n)
+        val normR = FloatArray(n)
+        val normG = FloatArray(n)
+        val normB = FloatArray(n)
 
         var idx = 0
         for (y in 0 until h) {
@@ -730,7 +864,6 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
                 val bbBot = bg[i01 + 2] + (bg[i11 + 2] - bg[i01 + 2]) * tx
                 val bgB = max(35f, bbTop + (bbBot - bbTop) * ty)
 
-                // Protect large dark photographs/drawings from washing out.
                 val localL = 0.299f * bgR + 0.587f * bgG + 0.114f * bgB
                 val darkMask = ((localL / paperRef - 0.35f) / 0.35f).coerceIn(0.25f, 1f)
                 val effR = max(35f, paperRef * (1f - darkMask) + bgR * darkMask)
@@ -738,31 +871,16 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
                 val effB = max(35f, paperRef * (1f - darkMask) + bgB * darkMask)
 
                 val c = pixels[idx]
-                val nr = (((c shr 16) and 0xFF) / effR).coerceIn(0f, 1.2f)
-                val ng = (((c shr 8) and 0xFF) / effG).coerceIn(0f, 1.2f)
-                val nb = ((c and 0xFF) / effB).coerceIn(0f, 1.2f)
-
-                val lum = 0.299f * nr + 0.587f * ng + 0.114f * nb
-                val li = ((lum / 1.2f) * 511f).toInt().coerceIn(0, 511)
-                val sc = if (lum > 0.005f) curveLut[li] / lum else 1f
-                var r = nr * sc * 255f
-                var g = ng * sc * 255f
-                var b = nb * sc * 255f
-
-                // Gentle saturation boost ONLY on real colored inks/drawings.
-                val maxC = max(r, max(g, b))
-                val minC = min(r, min(g, b))
-                val sat = if ((maxC - minC) > 14f) 1.16f else 1f
-                val m = 0.299f * r + 0.587f * g + 0.114f * b
-                val rr = (m + (r - m) * sat).roundToInt().coerceIn(0, 255)
-                val gg = (m + (g - m) * sat).roundToInt().coerceIn(0, 255)
-                val bb = (m + (b - m) * sat).roundToInt().coerceIn(0, 255)
-                out[idx++] = (0xFF shl 24) or (rr shl 16) or (gg shl 8) or bb
+                normR[idx] = (((c shr 16) and 0xFF) / effR).coerceIn(0f, 1.2f)
+                normG[idx] = (((c shr 8) and 0xFF) / effG).coerceIn(0f, 1.2f)
+                normB[idx] = ((c and 0xFF) / effB).coerceIn(0f, 1.2f)
+                idx++
             }
         }
 
-        val sharp = unsharpMask(out, w, h, 0.72f)
-        return Bitmap.createBitmap(sharp, w, h, Bitmap.Config.ARGB_8888)
+        // 2. Shared chroma-aware dual-curve + adaptive white-point + 5-tap thresholded unsharp.
+        val out = GcdrNetEnhancer.applyChromaAwareEnhance(normR, normG, normB, w, h)
+        return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
     }
 
     private fun applyShadowRemoval(src: Bitmap): Bitmap {

@@ -58,6 +58,12 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
   bool _autoCapture = false;
   bool _batchMode = false;
   final List<Uint8List> _batch = [];
+  final List<QuadPoints> _batchQuads = [];
+
+  // Tap-to-focus indicator state
+  Offset? _focusPoint;
+  bool _focusVisible = false;
+  Timer? _focusTimer;
 
   // Live edge detection, motion guard, EMA smoothing & auto-capture state
   QuadPoints? _smoothedQuad;
@@ -116,6 +122,9 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
 
       await ctrl.initialize();
       if (Platform.isAndroid) {
+        try {
+          await ctrl.setFocusMode(FocusMode.auto);
+        } catch (_) {}
         try {
           await ctrl.setFlashMode(_flashMode);
         } catch (_) {}
@@ -232,7 +241,7 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
               rotationQuarterTurns: sensorTurns,
             ).then((res) {
               if (!mounted || _capturing) return;
-              if (res != null && res.foundDocument && res.confidence >= 0.80) {
+              if (res != null && res.foundDocument && res.confidence >= 0.60) {
                 _missedFrames = 0;
                 final nextSmoothed = (_smoothedQuad != null &&
                         EdgeDetector.maxCornerDistance(
@@ -242,7 +251,7 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
                         _smoothedQuad!, res.quad, alpha: 0.42)
                     : res.quad;
 
-                if (_autoCapture && res.confidence >= 0.86) {
+                if (_autoCapture && res.confidence >= 0.76) {
                   if (_lastStableQuad != null &&
                       EdgeDetector.isQuadStable(
                         _lastStableQuad!,
@@ -303,7 +312,10 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
     } catch (_) {}
   }
 
-  Future<void> _openReviewOverlay(List<Uint8List> pages) async {
+  Future<void> _openReviewOverlay(
+    List<Uint8List> pages, {
+    List<QuadPoints>? fallbackQuads,
+  }) async {
     final reviewed = await Navigator.of(context).push<CaptureReviewResult>(
       PageRouteBuilder<CaptureReviewResult>(
         opaque: true,
@@ -314,6 +326,7 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
           child: CaptureReviewScreen(
             pages: pages,
             initialQuads: List<QuadPoints>.filled(pages.length, QuadPoints.full),
+            liveFallbackQuads: fallbackQuads,
             initialFilter: DocumentFilter.magicColor,
             autoDetectQuad: true,
           ),
@@ -336,9 +349,31 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
     }
   }
 
+  Future<void> _handleTapToFocus(TapDownDetails details, Size viewSize) async {
+    final ctrl = _controller;
+    if (ctrl == null || !ctrl.value.isInitialized) return;
+    final pos = details.localPosition;
+    final nx = (pos.dx / viewSize.width).clamp(0.0, 1.0);
+    final ny = (pos.dy / viewSize.height).clamp(0.0, 1.0);
+    _focusTimer?.cancel();
+    setState(() {
+      _focusPoint = pos;
+      _focusVisible = true;
+    });
+    _focusTimer = Timer(const Duration(milliseconds: 900), () {
+      if (mounted) setState(() => _focusVisible = false);
+    });
+    try {
+      await ctrl.setFocusPoint(Offset(nx, ny));
+      await ctrl.setExposurePoint(Offset(nx, ny));
+    } catch (_) {}
+  }
+
   Future<void> _capturePhoto() async {
     final ctrl = _controller;
     if (ctrl == null || _capturing || !ctrl.value.isInitialized) return;
+    // Snapshot the active live quad BEFORE stopping the stream.
+    final liveQuad = _smoothedQuad ?? QuadPoints.full;
     setState(() => _capturing = true);
     try {
       if (ctrl.value.isStreamingImages) {
@@ -350,7 +385,7 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
 
       if (widget.singleShot || !_batchMode) {
         if (widget.openReviewDirectly) {
-          await _openReviewOverlay([bytes]);
+          await _openReviewOverlay([bytes], fallbackQuads: [liveQuad]);
         } else {
           Navigator.of(context).pop<List<Uint8List>>([bytes]);
         }
@@ -359,6 +394,7 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
 
       setState(() {
         _batch.add(bytes);
+        _batchQuads.add(liveQuad);
         _smoothedQuad = null;
         _missedFrames = 0;
         _prevLumaSample = null;
@@ -392,7 +428,10 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
     if (widget.singleShot) {
       Navigator.of(context).pop<List<Uint8List>>([loaded.first]);
     } else {
-      setState(() => _batch.addAll(loaded));
+      setState(() {
+        _batch.addAll(loaded);
+        _batchQuads.addAll(List<QuadPoints>.filled(loaded.length, QuadPoints.full));
+      });
     }
   }
 
@@ -402,13 +441,14 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
       return;
     }
     final pages = List<Uint8List>.from(_batch);
+    final fallbacks = List<QuadPoints>.from(_batchQuads);
     if (widget.openReviewDirectly) {
       final ctrl = _controller;
       if (ctrl != null && ctrl.value.isStreamingImages) {
         await ctrl.stopImageStream();
       }
       if (!mounted) return;
-      await _openReviewOverlay(pages);
+      await _openReviewOverlay(pages, fallbackQuads: fallbacks);
       return;
     }
     Navigator.of(context).pop<List<Uint8List>>(pages);
@@ -416,6 +456,7 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
 
   @override
   void dispose() {
+    _focusTimer?.cancel();
     final ctrl = _controller;
     if (ctrl != null) {
       if (ctrl.value.isStreamingImages) {
@@ -539,16 +580,42 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
                           return Stack(
                             fit: StackFit.expand,
                             children: [
-                              ClipRect(
-                                child: FittedBox(
-                                  fit: BoxFit.cover,
-                                  child: SizedBox(
-                                    width: viewSize.width,
-                                    height: viewSize.width / uprightAspect,
-                                    child: CameraPreview(ctrl),
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTapDown: (d) => _handleTapToFocus(d, viewSize),
+                                child: ClipRect(
+                                  child: FittedBox(
+                                    fit: BoxFit.cover,
+                                    child: SizedBox(
+                                      width: viewSize.width,
+                                      height: viewSize.width / uprightAspect,
+                                      child: CameraPreview(ctrl),
+                                    ),
                                   ),
                                 ),
                               ),
+                              if (_focusPoint != null)
+                                Positioned(
+                                  left: _focusPoint!.dx - 28,
+                                  top: _focusPoint!.dy - 28,
+                                  child: IgnorePointer(
+                                    child: AnimatedOpacity(
+                                      opacity: _focusVisible ? 1.0 : 0.0,
+                                      duration: const Duration(milliseconds: 220),
+                                      child: Container(
+                                        width: 56,
+                                        height: 56,
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(6),
+                                          border: Border.all(
+                                            color: Colors.white,
+                                            width: 1.6,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               if (_smoothedQuad != null)
                                 CustomPaint(
                                   size: viewSize,
@@ -642,8 +709,12 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
                               top: 2,
                               right: 2,
                               child: GestureDetector(
-                                onTap: () =>
-                                    setState(() => _batch.removeAt(idx)),
+                                onTap: () => setState(() {
+                                  _batch.removeAt(idx);
+                                  if (idx < _batchQuads.length) {
+                                    _batchQuads.removeAt(idx);
+                                  }
+                                }),
                                 child: Container(
                                   padding: const EdgeInsets.all(2),
                                   decoration: const BoxDecoration(

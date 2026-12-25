@@ -178,15 +178,15 @@ class ToolSourcePicker {
                 ),
               if (allowPdf)
                 ListTile(
-                  leading: const Icon(Icons.picture_as_pdf_outlined,
-                      color: Color(0xFFE06C5A)),
+                  leading: Icon(Icons.picture_as_pdf_outlined,
+                      color: Theme.of(context).colorScheme.primary),
                   title: Text(l10n.choosePdf),
                   onTap: () => Navigator.of(ctx).pop('pdf'),
                 ),
               if (allowImages)
                 ListTile(
-                  leading: const Icon(Icons.image_outlined,
-                      color: Color(0xFF5B9BD5)),
+                  leading: Icon(Icons.image_outlined,
+                      color: Theme.of(context).colorScheme.primary),
                   title: Text(l10n.importImages),
                   onTap: () => Navigator.of(ctx).pop('images'),
                 ),

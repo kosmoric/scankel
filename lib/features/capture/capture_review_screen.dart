@@ -33,6 +33,9 @@ class CaptureReviewResult {
 class CaptureReviewScreen extends StatefulWidget {
   final List<Uint8List> pages;
   final List<QuadPoints>? initialQuads;
+  /// Optional live camera quads captured at shutter press, used as fallback if
+  /// high-res DocCornerNet misses or returns low confidence on the saved JPEG.
+  final List<QuadPoints>? liveFallbackQuads;
   final DocumentFilter initialFilter;
   /// When true, native Android DocCornerNet detects corners & perspective-warps
   /// any page whose initial quad is full-frame during the single fast pass.
@@ -42,6 +45,7 @@ class CaptureReviewScreen extends StatefulWidget {
     super.key,
     required this.pages,
     this.initialQuads,
+    this.liveFallbackQuads,
     this.initialFilter = DocumentFilter.magicColor,
     this.autoDetectQuad = false,
   });
@@ -62,9 +66,11 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
 
   late final List<Uint8List> _originals;
   late final List<QuadPoints> _quads;
+  late final List<QuadPoints> _fallbackQuads;
   late final List<FilterParams> _filters;
   late final AnimationController _scanSweepCtrl;
   late final AnimationController _idleScanCtrl;
+  final TransformationController _zoomCtrl = TransformationController();
 
   final Map<int, Uint8List> _warpedBaseCache = {};
   final Map<String, Uint8List> _previewCache = {};
@@ -98,6 +104,13 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
           ? widget.initialQuads![i]
           : QuadPoints.full,
     );
+    _fallbackQuads = List<QuadPoints>.generate(
+      widget.pages.length,
+      (i) => (widget.liveFallbackQuads != null &&
+              i < widget.liveFallbackQuads!.length)
+          ? widget.liveFallbackQuads![i]
+          : QuadPoints.full,
+    );
     _filters = List<FilterParams>.generate(
       widget.pages.length,
       (_) => FilterParams(filter: widget.initialFilter),
@@ -107,6 +120,7 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
 
   @override
   void dispose() {
+    _zoomCtrl.dispose();
     _idleScanCtrl.dispose();
     _scanSweepCtrl.dispose();
     super.dispose();
@@ -136,9 +150,11 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
       final bundle = await ImagePipeline.prepareReviewBundle(
         originalBytes: _originals[idx],
         cropQuad: _quads[idx],
+        fallbackQuad: _fallbackQuads[idx],
         initialParams: fp,
         filterOrder: _filterOrder,
         autoDetectQuad: widget.autoDetectQuad,
+        previewMaxDim: 1600,
       );
       if (widget.autoDetectQuad && _quads[idx].isFullFrame && !bundle.detectedQuad.isFullFrame) {
         _quads[idx] = bundle.detectedQuad;
@@ -170,7 +186,8 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
           : await ImagePipeline.renderFilterPreview(
               croppedBaseBytes: base,
               filterParams: fp,
-              maxDim: 1080,
+              maxDim: 1600,
+              jpegQuality: 88,
             );
       _previewCache[key] = rendered;
       if (mounted && idx == _index) {
@@ -195,6 +212,7 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
 
   void _rotate90() {
     final cur = _filters[_index];
+    _zoomCtrl.value = Matrix4.identity();
     setState(() {
       _filters[_index] = cur.copyWith(quarterTurns: cur.quarterTurns + 1);
       _thumbCache.remove(_index);
@@ -212,6 +230,7 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
       ),
     );
     if (updated == null || !mounted) return;
+    _zoomCtrl.value = Matrix4.identity();
     setState(() {
       _quads[_index] = updated;
       _warpedBaseCache.remove(_index);
@@ -292,6 +311,7 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
 
   void _goPage(int next) {
     if (next < 0 || next >= _originals.length) return;
+    _zoomCtrl.value = Matrix4.identity();
     setState(() {
       _index = next;
       _comparingOriginal = false;
@@ -331,6 +351,7 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
                 setState(() {
                   _originals.removeAt(_index);
                   _quads.removeAt(_index);
+                  _fallbackQuads.removeAt(_index);
                   _filters.removeAt(_index);
                   _warpedBaseCache.clear();
                   _previewCache.clear();
@@ -339,6 +360,7 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
                     _index = _originals.length - 1;
                   }
                 });
+                _zoomCtrl.value = Matrix4.identity();
                 _loadCurrentPage();
               },
             ),
@@ -418,52 +440,57 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
                               : 1.0;
                           final showBeam = (_sweeping || _enhancing) && !_comparingOriginal;
                           final showOrig = _comparingOriginal || !hasEnhanced || _sweeping;
-                          return Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              // Base image (rotate original base to match enhanced orientation)
-                              if (showOrig)
-                                RotatedBox(
-                                  quarterTurns: fp.quarterTurns % 4,
-                                  child: Image.memory(
-                                    origBytes,
-                                    fit: BoxFit.contain,
-                                    gaplessPlayback: true,
-                                  ),
-                                )
-                              else
-                                Image.memory(
-                                  enhancedBytes,
-                                  fit: BoxFit.contain,
-                                  gaplessPlayback: true,
-                                ),
-                              // Enhanced image wiped cleanly from top-to-bottom under the beam
-                              if (_sweeping && hasEnhanced && !_comparingOriginal)
-                                Positioned.fill(
-                                  child: ClipRect(
-                                    clipper: _ScanRevealClipper(reveal),
+                          return InteractiveViewer(
+                            transformationController: _zoomCtrl,
+                            minScale: 1.0,
+                            maxScale: 5.0,
+                            child: Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                // Base image (rotate original base to match enhanced orientation)
+                                if (showOrig)
+                                  RotatedBox(
+                                    quarterTurns: fp.quarterTurns % 4,
                                     child: Image.memory(
-                                      enhancedBytes,
+                                      origBytes,
                                       fit: BoxFit.contain,
                                       gaplessPlayback: true,
                                     ),
+                                  )
+                                else
+                                  Image.memory(
+                                    enhancedBytes,
+                                    fit: BoxFit.contain,
+                                    gaplessPlayback: true,
                                   ),
-                                ),
-                              // Live moving scanning beam + corner brackets
-                              if (showBeam)
-                                Positioned.fill(
-                                  child: IgnorePointer(
-                                    child: CustomPaint(
-                                      painter: _ScanBeamPainter(
-                                        progress: hasEnhanced
-                                            ? reveal
-                                            : Curves.easeInOut.transform(_idleScanCtrl.value),
-                                        indeterminate: !hasEnhanced,
+                                // Enhanced image wiped cleanly from top-to-bottom under the beam
+                                if (_sweeping && hasEnhanced && !_comparingOriginal)
+                                  Positioned.fill(
+                                    child: ClipRect(
+                                      clipper: _ScanRevealClipper(reveal),
+                                      child: Image.memory(
+                                        enhancedBytes,
+                                        fit: BoxFit.contain,
+                                        gaplessPlayback: true,
                                       ),
                                     ),
                                   ),
-                                ),
-                            ],
+                                // Live moving scanning beam + corner brackets
+                                if (showBeam)
+                                  Positioned.fill(
+                                    child: IgnorePointer(
+                                      child: CustomPaint(
+                                        painter: _ScanBeamPainter(
+                                          progress: hasEnhanced
+                                              ? reveal
+                                              : Curves.easeInOut.transform(_idleScanCtrl.value),
+                                          indeterminate: !hasEnhanced,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
                           );
                         },
                       ),
