@@ -7,7 +7,7 @@ import 'package:crypto/crypto.dart' as crypto;
 ///
 /// Encrypts PDF files produced by `package:pdf` with zero commercial dependencies,
 /// zero watermarks, and full compatibility with Adobe Acrobat, PDFium, Chrome,
-/// Edge, SumatraPDF, Evince, and macOS Preview.
+/// Edge, SumatraPDF, and Evince.
 class PdfEncryptor {
   PdfEncryptor._();
 
