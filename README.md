@@ -2,6 +2,8 @@
 
 **Built by Kosmoric — Free, Open-Source & Offline**
 
+Website & downloads: [https://kosmoric.github.io/scankel/](https://kosmoric.github.io/scankel/)
+
 A fast, minimalist, privacy-first offline document scanner with:
 - **ZERO ads**
 - **ZERO watermarks**
