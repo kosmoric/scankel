@@ -243,7 +243,7 @@ class _CropOverlayPainter extends CustomPainter {
         ..strokeWidth = 2.0,
     );
 
-    // 5. Draw oriented edge midpoint pill-bar handles (thumb-friendly CamScanner style).
+    // 5. Draw oriented edge midpoint pill-bar handles (thumb-friendly).
     for (int i = 0; i < 4; i++) {
       final a = pts[i];
       final b = pts[(i + 1) % 4];

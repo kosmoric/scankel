@@ -3,7 +3,7 @@ description: >-
   Scankel by Kosmoric — 100% free, open-source, offline document
   scanner. Zero ads, zero watermarks, zero accounts, zero cloud dependencies.
 publish_to: 'none'
-version: 1.0.1+2
+version: 1.0.2+3
 
 environment:
   sdk: '>=3.12.0 <4.0.0'
@@ -46,6 +46,7 @@ dependencies:
 
   # Desktop window framing (Windows & Linux)
   window_manager: ^0.5.2
+  image_picker: ^1.2.4
 
 dev_dependencies:
   flutter_test:

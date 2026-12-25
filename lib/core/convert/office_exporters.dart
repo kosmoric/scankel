@@ -569,14 +569,14 @@ $presRels</Relationships>''',
       <a:lt1><a:srgbClr val="FFFFFF"/></a:lt1>
       <a:dk2><a:srgbClr val="2A2A2D"/></a:dk2>
       <a:lt2><a:srgbClr val="F4F4F6"/></a:lt2>
-      <a:accent1><a:srgbClr val="8B5CF6"/></a:accent1>
-      <a:accent2><a:srgbClr val="6D28D9"/></a:accent2>
-      <a:accent3><a:srgbClr val="A855F7"/></a:accent3>
-      <a:accent4><a:srgbClr val="38B2AC"/></a:accent4>
-      <a:accent5><a:srgbClr val="5B9BD5"/></a:accent5>
-      <a:accent6><a:srgbClr val="E06C5A"/></a:accent6>
-      <a:hlink><a:srgbClr val="8B5CF6"/></a:hlink>
-      <a:folHlink><a:srgbClr val="6D28D9"/></a:folHlink>
+      <a:accent1><a:srgbClr val="18181B"/></a:accent1>
+      <a:accent2><a:srgbClr val="3F3F46"/></a:accent2>
+      <a:accent3><a:srgbClr val="71717A"/></a:accent3>
+      <a:accent4><a:srgbClr val="A1A1AA"/></a:accent4>
+      <a:accent5><a:srgbClr val="52525B"/></a:accent5>
+      <a:accent6><a:srgbClr val="27272A"/></a:accent6>
+      <a:hlink><a:srgbClr val="09090B"/></a:hlink>
+      <a:folHlink><a:srgbClr val="52525B"/></a:folHlink>
     </a:clrScheme>
     <a:fontScheme name="ScankelClean">
       <a:majorFont><a:latin typeface="Calibri"/></a:majorFont>

@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:camera/camera.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../../core/capture/media_picker.dart';
 import '../../core/imaging/edge_detector.dart';
 import '../../core/imaging/native_fast_image.dart';
 import '../../core/l10n/app_localizations.dart';
@@ -380,19 +380,12 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
   }
 
   Future<void> _pickFromGallery() async {
-    final files = widget.singleShot
-        ? [
-            ?await FilePicker.pickFile(type: FileType.image),
-          ]
-        : await FilePicker.pickFiles(type: FileType.image);
+    final files = await MediaPicker.pickImages(multiple: !widget.singleShot);
     if (files.isEmpty) return;
 
     final loaded = <Uint8List>[];
     for (final f in files) {
-      final path = f.path;
-      if (path != null) {
-        loaded.add(await File(path).readAsBytes());
-      }
+      loaded.add(await f.readAsBytes());
     }
     if (loaded.isEmpty || !mounted) return;
 

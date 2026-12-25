@@ -5,7 +5,6 @@ import 'package:provider/provider.dart';
 import '../../core/imaging/advanced_tools.dart';
 import '../../core/l10n/app_localizations.dart';
 import '../../core/state/app_controller.dart';
-import '../../ui/theme/app_theme.dart';
 import '../document/document_detail_screen.dart';
 import 'source_picker.dart';
 
@@ -225,7 +224,7 @@ class _TimestampToolScreenState extends State<TimestampToolScreen> {
                                 shape: BoxShape.circle,
                                 border: Border.all(
                                   color: _colorVal == col
-                                      ? AppTheme.brandViolet
+                                      ? cs.primary
                                       : cs.outline,
                                   width: _colorVal == col ? 2.5 : 1,
                                 ),

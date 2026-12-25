@@ -1,8 +1,8 @@
 import 'dart:io';
 import 'dart:typed_data';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../core/capture/media_picker.dart';
 import '../../core/capture/smart_scanner_service.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/imaging/image_pipeline.dart';
@@ -78,10 +78,9 @@ class _IdCardFlowScreenState extends State<IdCardFlowScreen> {
   }
 
   Future<void> _importSide({required bool isFront}) async {
-    final picked = await FilePicker.pickFile(type: FileType.image);
-    final path = picked?.path;
-    if (path == null) return;
-    final raw = await File(path).readAsBytes();
+    final file = await MediaPicker.pickSingleImage();
+    if (file == null) return;
+    final raw = await file.readAsBytes();
     await _setSideBytes(raw, isFront: isFront);
   }
 

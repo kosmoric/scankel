@@ -52,6 +52,7 @@ app.*.map.json
 argonscanner_audit.txt
 *.apk
 *.AppImage
+*.mp4
 android/key.properties
 *.jks
 *.keystore

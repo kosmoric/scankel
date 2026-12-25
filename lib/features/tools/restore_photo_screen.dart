@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import '../../core/imaging/advanced_tools.dart';
 import '../../core/l10n/app_localizations.dart';
 import '../../core/state/app_controller.dart';
-import '../../ui/theme/app_theme.dart';
 import '../document/document_detail_screen.dart';
 
 /// Offline Photo Restoration tool with interactive Before/After split slider:
@@ -154,7 +153,11 @@ class _RestorePhotoScreenState extends State<RestorePhotoScreen> {
                           ),
                           Positioned.fill(
                             child: CustomPaint(
-                              painter: _CompareLinePainter(_divider),
+                              painter: _CompareLinePainter(
+                                _divider,
+                                accent: cs.primary,
+                                onAccent: cs.onPrimary,
+                              ),
                             ),
                           ),
                           if (_working) const CircularProgressIndicator(),
@@ -232,7 +235,13 @@ class _LeftClipper extends CustomClipper<Rect> {
 
 class _CompareLinePainter extends CustomPainter {
   final double fraction;
-  const _CompareLinePainter(this.fraction);
+  final Color accent;
+  final Color onAccent;
+  const _CompareLinePainter(
+    this.fraction, {
+    required this.accent,
+    required this.onAccent,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -241,19 +250,19 @@ class _CompareLinePainter extends CustomPainter {
       Offset(x, 0),
       Offset(x, size.height),
       Paint()
-        ..color = AppTheme.brandVioletHighlight
+        ..color = accent
         ..strokeWidth = 2.2,
     );
     canvas.drawCircle(
       Offset(x, size.height * 0.5),
       14,
-      Paint()..color = AppTheme.brandViolet,
+      Paint()..color = accent,
     );
     canvas.drawCircle(
       Offset(x, size.height * 0.5),
       14,
       Paint()
-        ..color = Colors.white
+        ..color = onAccent
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.8,
     );

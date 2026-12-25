@@ -5,7 +5,6 @@ import '../../core/imaging/advanced_tools.dart';
 import '../../core/l10n/app_localizations.dart';
 import '../../core/models/filter_params.dart';
 import '../../core/state/app_controller.dart';
-import '../../ui/theme/app_theme.dart';
 import '../document/document_detail_screen.dart';
 
 /// Offline 2-page Book Spread Splitter:
@@ -117,6 +116,8 @@ class _BookSplitScreenState extends State<BookSplitScreen> {
                               painter: _SplitLinePainter(
                                 splitRatio: _splitRatio,
                                 rtlOrder: _rtlOrder,
+                                accent: cs.primary,
+                                onAccent: cs.onPrimary,
                               ),
                             ),
                           ),
@@ -152,9 +153,9 @@ class _BookSplitScreenState extends State<BookSplitScreen> {
                     children: [
                       Text(
                         '${(_splitRatio * 100).round()}%',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontWeight: FontWeight.w600,
-                          color: AppTheme.brandVioletHighlight,
+                          color: cs.primary,
                         ),
                       ),
                       Expanded(
@@ -209,14 +210,21 @@ class _BookSplitScreenState extends State<BookSplitScreen> {
 class _SplitLinePainter extends CustomPainter {
   final double splitRatio;
   final bool rtlOrder;
+  final Color accent;
+  final Color onAccent;
 
-  const _SplitLinePainter({required this.splitRatio, required this.rtlOrder});
+  const _SplitLinePainter({
+    required this.splitRatio,
+    required this.rtlOrder,
+    required this.accent,
+    required this.onAccent,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
     final x = size.width * splitRatio;
     final linePaint = Paint()
-      ..color = AppTheme.brandViolet
+      ..color = accent
       ..strokeWidth = 2.6;
     for (double y = 0; y < size.height; y += 14) {
       canvas.drawLine(Offset(x, y), Offset(x, (y + 8).clamp(0, size.height)), linePaint);
@@ -226,13 +234,13 @@ class _SplitLinePainter extends CustomPainter {
     canvas.drawCircle(
       Offset(x, size.height * 0.5),
       15,
-      Paint()..color = AppTheme.brandViolet,
+      Paint()..color = accent,
     );
     canvas.drawCircle(
       Offset(x, size.height * 0.5),
       15,
       Paint()
-        ..color = Colors.white
+        ..color = onAccent
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2,
     );

@@ -1,12 +1,10 @@
 import 'dart:io';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
-import '../../core/constants/app_constants.dart';
+import '../../core/capture/media_picker.dart';
 import '../../core/l10n/app_localizations.dart';
 import '../../core/qr/qr_service.dart';
-import '../../ui/theme/app_theme.dart';
 import '../capture/camera_scan_screen.dart';
 import 'source_picker.dart';
 
@@ -61,13 +59,9 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
   }
 
   Future<void> _scanFromImage() async {
-    final picked = await FilePicker.pickFile(
-      type: FileType.custom,
-      allowedExtensions: AppConstants.supportedImageExtensions,
-    );
-    final path = picked?.path;
-    if (path == null) return;
-    await _scanBytes(await File(path).readAsBytes());
+    final file = await MediaPicker.pickSingleImage();
+    if (file == null) return;
+    await _scanBytes(await file.readAsBytes());
   }
 
   void _generateQr() {
@@ -154,12 +148,11 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Row(
+                      Row(
                         children: [
-                          Icon(Icons.qr_code_2,
-                              color: AppTheme.brandVioletHighlight),
-                          SizedBox(width: 8),
-                          Text(
+                          Icon(Icons.qr_code_2, color: cs.primary),
+                          const SizedBox(width: 8),
+                          const Text(
                             'QR',
                             style: TextStyle(fontWeight: FontWeight.w600),
                           ),

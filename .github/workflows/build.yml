@@ -3,6 +3,7 @@ name: Build & Release Scankel
 on:
   push:
     branches: [ main, master ]
+    paths-ignore: [ 'docs/**', 'README.md', '.github/ISSUE_TEMPLATE/**' ]
     tags: [ 'v*' ]
   workflow_dispatch:
 

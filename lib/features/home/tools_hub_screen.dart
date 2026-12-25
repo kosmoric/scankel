@@ -9,7 +9,6 @@ import '../../core/models/document_model.dart';
 import '../../core/models/filter_params.dart';
 import '../../core/pdf/pdf_generator.dart';
 import '../../core/state/app_controller.dart';
-import '../../ui/theme/app_theme.dart';
 import '../../ui/widgets/tool_icon.dart';
 import '../capture/capture_review_screen.dart';
 import '../capture/id_card_flow_screen.dart';
@@ -196,8 +195,8 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
             children: [
               if (ctrl.documents.isNotEmpty)
                 ListTile(
-                  leading: const Icon(Icons.draw_outlined,
-                      color: AppTheme.brandViolet),
+                  leading: Icon(Icons.draw_outlined,
+                      color: Theme.of(context).colorScheme.primary),
                   title: Text(l10n.signDocument),
                   onTap: () => Navigator.of(ctx).pop('doc'),
                 ),

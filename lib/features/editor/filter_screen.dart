@@ -5,7 +5,6 @@ import '../../core/imaging/image_pipeline.dart';
 import '../../core/l10n/app_localizations.dart';
 import '../../core/models/document_model.dart';
 import '../../core/models/filter_params.dart';
-import '../../ui/theme/app_theme.dart';
 
 /// Returned by [FilterScreen] when the user taps Apply.
 class FilterApplyResult {
@@ -18,7 +17,7 @@ class FilterApplyResult {
   });
 }
 
-/// Document enhancement editor with CamScanner-style visual filter thumbnails:
+/// Document enhancement editor with visual filter thumbnails:
 /// - Presets: Original, Magic Color, Crisp B&W, Grayscale, Shadow Removal
 /// - Manual sliders: Brightness, Contrast, Sharpness
 /// - 90-degree rotate
@@ -264,7 +263,7 @@ class _FilterScreenState extends State<FilterScreen> {
                     ),
                     const Divider(height: 12),
                   ],
-                  // CamScanner-style visual filter preview cards
+                  // Visual filter preview cards
                   SizedBox(
                     height: 100,
                     child: ListView.separated(
@@ -293,7 +292,7 @@ class _FilterScreenState extends State<FilterScreen> {
                                       borderRadius: BorderRadius.circular(12),
                                       border: Border.all(
                                         color: selected
-                                            ? AppTheme.brandViolet
+                                            ? cs.primary
                                             : cs.outline,
                                         width: selected ? 2.4 : 1.0,
                                       ),
@@ -328,7 +327,7 @@ class _FilterScreenState extends State<FilterScreen> {
                                         ? FontWeight.w700
                                         : FontWeight.w400,
                                     color: selected
-                                        ? AppTheme.brandVioletHighlight
+                                        ? cs.primary
                                         : cs.onSurface.withAlpha(180),
                                   ),
                                 ),
@@ -352,7 +351,7 @@ class _FilterScreenState extends State<FilterScreen> {
                           children: [
                             Checkbox(
                               value: _applyToAll,
-                              activeColor: AppTheme.brandViolet,
+                              activeColor: cs.primary,
                               onChanged: (v) =>
                                   setState(() => _applyToAll = v ?? false),
                               visualDensity: VisualDensity.compact,

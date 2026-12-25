@@ -2,6 +2,8 @@ import 'dart:collection';
 import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
+import 'package:flutter/painting.dart' as painting;
 import 'package:image/image.dart' as img;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -78,7 +80,72 @@ class AdvancedTools {
     });
   }
 
+  static final RegExp _rtlPattern = RegExp(
+    r'[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]',
+  );
+
+  static Future<({Uint8List rgba, int width, int height})?> _renderTextOverlayRgba({
+    required String text,
+    required double fontSize,
+    required int textColorValue,
+    double padX = 14,
+    double padY = 8,
+    int? bgColorValue,
+    double bgAlpha = 0.0,
+    double borderRadius = 0,
+  }) async {
+    try {
+      final isRtl = _rtlPattern.hasMatch(text);
+      final tp = painting.TextPainter(
+        text: painting.TextSpan(
+          text: text,
+          style: painting.TextStyle(
+            color: ui.Color(textColorValue | 0xFF000000),
+            fontSize: fontSize,
+            fontWeight: ui.FontWeight.w600,
+            height: 1.25,
+          ),
+        ),
+        textDirection: isRtl ? ui.TextDirection.rtl : ui.TextDirection.ltr,
+        textAlign: ui.TextAlign.center,
+      )..layout();
+
+      final w = math.max(12, (tp.width + padX * 2).ceil());
+      final h = math.max(12, (tp.height + padY * 2).ceil());
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(recorder);
+
+      if (bgColorValue != null && bgAlpha > 0) {
+        final aByte = (bgAlpha.clamp(0.0, 1.0) * 255).round();
+        final bg = ui.Color((bgColorValue & 0x00FFFFFF) | (aByte << 24));
+        canvas.drawRRect(
+          ui.RRect.fromRectAndRadius(
+            ui.Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()),
+            ui.Radius.circular(borderRadius),
+          ),
+          ui.Paint()..color = bg,
+        );
+      }
+
+      tp.paint(canvas, ui.Offset(padX, padY));
+      final picture = recorder.endRecording();
+      final uiImg = await picture.toImage(w, h);
+      final byteData = await uiImg.toByteData(format: ui.ImageByteFormat.rawRgba);
+      uiImg.dispose();
+      if (byteData == null) return null;
+      return (
+        rgba: byteData.buffer.asUint8List(),
+        width: w,
+        height: h,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Bakes a local date/time label directly into a corner of an image.
+  /// Renders via Flutter's `TextPainter` + HarfBuzz so Kurdish Sorani & Arabic RTL
+  /// glyphs shape accurately (falling back to bitmap font if `dart:ui` is unavailable).
   static Future<Uint8List> bakeTimestamp({
     required Uint8List rawBytes,
     required String text,
@@ -86,29 +153,93 @@ class AdvancedTools {
     int textColorValue = 0xFFFFFFFF,
     bool darkPillBg = true,
     double scale = 1.0,
-  }) {
+  }) async {
+    int estMaxDim = 1200;
+    try {
+      final info = img.findDecoderForData(rawBytes)?.startDecode(rawBytes);
+      if (info != null) estMaxDim = math.max(info.width, info.height);
+    } catch (_) {}
+
+    final baseFontSize = (estMaxDim >= 1200 ? 42.0 : 24.0) * scale;
+    final padX = (baseFontSize * 0.45).clamp(8.0, 40.0);
+    final padY = (baseFontSize * 0.25).clamp(6.0, 26.0);
+    final overlay = text.trim().isNotEmpty
+        ? await _renderTextOverlayRgba(
+            text: text,
+            fontSize: baseFontSize,
+            textColorValue: textColorValue,
+            padX: padX,
+            padY: padY,
+            bgColorValue: darkPillBg ? 0x09090B : null,
+            bgAlpha: darkPillBg ? 0.68 : 0.0,
+            borderRadius: (baseFontSize * 0.28).clamp(6.0, 18.0),
+          )
+        : null;
+
+    final ovRgba = overlay?.rgba;
+    final ovW = overlay?.width ?? 0;
+    final ovH = overlay?.height ?? 0;
+
     return Isolate.run(() {
       final decoded = img.decodeImage(rawBytes);
       if (decoded == null) {
         throw const FormatException('Could not decode image.');
       }
       final canvas = img.Image.from(img.bakeOrientation(decoded));
-      final font = canvas.width >= 1200 ? img.arial48 : img.arial24;
-      final padX = (font.size * 0.45 * scale).round().clamp(8, 36);
-      final padY = (font.size * 0.25 * scale).round().clamp(6, 24);
-      final margin = (math.min(canvas.width, canvas.height) * 0.03).round().clamp(12, 48);
+      final margin =
+          (math.min(canvas.width, canvas.height) * 0.03).round().clamp(12, 48);
 
-      // Measure approximate ASCII glyph width for crisp background pill.
+      if (ovRgba != null && ovW > 0 && ovH > 0) {
+        var stampImg = img.Image.fromBytes(
+          width: ovW,
+          height: ovH,
+          bytes: Uint8List.fromList(ovRgba).buffer,
+          numChannels: 4,
+          order: img.ChannelOrder.rgba,
+        );
+        final maxW = math.max(40, canvas.width - margin * 2);
+        if (stampImg.width > maxW) {
+          stampImg = img.copyResize(
+            stampImg,
+            width: maxW,
+            interpolation: img.Interpolation.linear,
+          );
+        }
+        int px, py;
+        switch (corner) {
+          case TimestampCorner.topLeft:
+            px = margin;
+            py = margin;
+            break;
+          case TimestampCorner.topRight:
+            px = canvas.width - margin - stampImg.width;
+            py = margin;
+            break;
+          case TimestampCorner.bottomLeft:
+            px = margin;
+            py = canvas.height - margin - stampImg.height;
+            break;
+          case TimestampCorner.bottomRight:
+            px = canvas.width - margin - stampImg.width;
+            py = canvas.height - margin - stampImg.height;
+            break;
+        }
+        _alphaCompositeScaled(canvas, stampImg, px, py, 1.0);
+        return Uint8List.fromList(img.encodeJpg(canvas, quality: 92));
+      }
+
+      // Pure-Dart ASCII fallback when Flutter text shaping isn't available.
+      final font = canvas.width >= 1200 ? img.arial48 : img.arial24;
+      final fPadX = (font.size * 0.45 * scale).round().clamp(8, 36);
+      final fPadY = (font.size * 0.25 * scale).round().clamp(6, 24);
       int textW = 0;
       for (final ch in text.codeUnits) {
         final g = font.characters[ch];
         textW += (g?.xAdvance ?? (font.size * 0.55).round());
       }
       final textH = font.lineHeight;
-
-      final pillW = math.min(canvas.width - margin * 2, textW + padX * 2);
-      final pillH = textH + padY * 2;
-
+      final pillW = math.min(canvas.width - margin * 2, textW + fPadX * 2);
+      final pillH = textH + fPadY * 2;
       int px, py;
       switch (corner) {
         case TimestampCorner.topLeft:
@@ -128,11 +259,9 @@ class AdvancedTools {
           py = canvas.height - margin - pillH;
           break;
       }
-
       if (darkPillBg) {
-        _alphaFillRect(canvas, px, py, px + pillW, py + pillH, 0, 0, 0, 0.58);
+        _alphaFillRect(canvas, px, py, px + pillW, py + pillH, 9, 9, 11, 0.65);
       }
-
       final r = (textColorValue >> 16) & 0xFF;
       final g = (textColorValue >> 8) & 0xFF;
       final b = textColorValue & 0xFF;
@@ -140,8 +269,8 @@ class AdvancedTools {
         canvas,
         text,
         font: font,
-        x: px + padX,
-        y: py + padY,
+        x: px + fPadX,
+        y: py + fPadY,
         color: img.ColorRgba8(r, g, b, 255),
       );
       return Uint8List.fromList(img.encodeJpg(canvas, quality: 92));
@@ -150,6 +279,7 @@ class AdvancedTools {
 
   /// Bakes a user-requested custom stamp/watermark text onto a page image.
   /// Never invoked automatically — only when the user runs the Custom Stamp tool.
+  /// Uses Flutter `TextPainter` + HarfBuzz for full Kurdish Sorani & Arabic RTL support.
   static Future<Uint8List> bakeCustomStamp({
     required Uint8List rawBytes,
     required String text,
@@ -158,41 +288,65 @@ class AdvancedTools {
     double angleDeg = -30.0,
     double sizeScale = 1.0,
     bool tiled = true,
-  }) {
+  }) async {
+    final stampText = text.trim();
+    final overlay = stampText.isNotEmpty
+        ? await _renderTextOverlayRgba(
+            text: stampText,
+            fontSize: 64.0,
+            textColorValue: colorValue,
+            padX: 20,
+            padY: 14,
+          )
+        : null;
+    final ovRgba = overlay?.rgba;
+    final ovW = overlay?.width ?? 0;
+    final ovH = overlay?.height ?? 0;
+
     return Isolate.run(() {
       final decoded = img.decodeImage(rawBytes);
       if (decoded == null) {
         throw const FormatException('Could not decode image.');
       }
       final canvas = img.Image.from(img.bakeOrientation(decoded));
-      final stampText = text.trim();
       if (stampText.isEmpty) {
         return Uint8List.fromList(img.encodeJpg(canvas, quality: 92));
       }
 
-      final font = img.arial48;
-      int tw = 0;
-      for (final ch in stampText.codeUnits) {
-        tw += font.characters[ch]?.xAdvance ?? 26;
+      img.Image rawMask;
+      if (ovRgba != null && ovW > 0 && ovH > 0) {
+        rawMask = img.Image.fromBytes(
+          width: ovW,
+          height: ovH,
+          bytes: Uint8List.fromList(ovRgba).buffer,
+          numChannels: 4,
+          order: img.ChannelOrder.rgba,
+        );
+      } else {
+        final font = img.arial48;
+        int tw = 0;
+        for (final ch in stampText.codeUnits) {
+          tw += font.characters[ch]?.xAdvance ?? 26;
+        }
+        final th = font.lineHeight;
+        const pad = 16;
+        rawMask = img.Image(
+          width: math.max(32, tw + pad * 2),
+          height: math.max(32, th + pad * 2),
+          numChannels: 4,
+        );
+        final sr = (colorValue >> 16) & 0xFF;
+        final sg = (colorValue >> 8) & 0xFF;
+        final sb = colorValue & 0xFF;
+        img.drawString(
+          rawMask,
+          stampText,
+          font: font,
+          x: pad,
+          y: pad,
+          color: img.ColorRgba8(sr, sg, sb, 255),
+        );
       }
-      final th = font.lineHeight;
-      final pad = 16;
-      final rawMask = img.Image(
-        width: math.max(32, tw + pad * 2),
-        height: math.max(32, th + pad * 2),
-        numChannels: 4,
-      );
-      final sr = (colorValue >> 16) & 0xFF;
-      final sg = (colorValue >> 8) & 0xFF;
-      final sb = colorValue & 0xFF;
-      img.drawString(
-        rawMask,
-        stampText,
-        font: font,
-        x: pad,
-        y: pad,
-        color: img.ColorRgba8(sr, sg, sb, 255),
-      );
 
       final targetW = (math.max(canvas.width, canvas.height) * 0.26 * sizeScale)
           .round()
@@ -612,7 +766,7 @@ class AdvancedTools {
           x: cx,
           y: cy,
           radius: r,
-          color: img.ColorRgba8(139, 92, 246, 235),
+          color: img.ColorRgba8(9, 9, 11, 235),
         );
         img.drawCircle(
           canvas,

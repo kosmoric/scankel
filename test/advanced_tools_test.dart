@@ -33,7 +33,29 @@ void main() {
     );
     final stampImg = img.decodeImage(stamped)!;
     expect(stampImg.width, equals(600));
-    expect(stampImg.getPixel(540, 360).r, lessThan(180));
+    int darkPillPixels = 0;
+    for (int y = 340; y < 395; y++) {
+      for (int x = 180; x < 595; x++) {
+        if (stampImg.getPixel(x, y).r < 180) darkPillPixels++;
+      }
+    }
+    expect(darkPillPixels, greaterThan(500));
+
+    // Kurdish Sorani RTL timestamp also renders cleanly without crashing.
+    final rtlStamped = await AdvancedTools.bakeTimestamp(
+      rawBytes: bytes,
+      text: '2026-12-25 | سەرچاوە',
+      corner: TimestampCorner.bottomLeft,
+    );
+    final rtlImg = img.decodeImage(rtlStamped)!;
+    expect(rtlImg.width, equals(600));
+    int rtlPillPixels = 0;
+    for (int y = 340; y < 395; y++) {
+      for (int x = 5; x < 420; x++) {
+        if (rtlImg.getPixel(x, y).r < 180) rtlPillPixels++;
+      }
+    }
+    expect(rtlPillPixels, greaterThan(500));
 
     final wm = await AdvancedTools.bakeCustomStamp(
       rawBytes: bytes,
@@ -43,6 +65,15 @@ void main() {
       angleDeg: 0,
     );
     expect(img.decodeImage(wm)!.width, equals(600));
+
+    final rtlWm = await AdvancedTools.bakeCustomStamp(
+      rawBytes: bytes,
+      text: 'کۆپی',
+      tiled: false,
+      opacity: 0.5,
+      angleDeg: -20,
+    );
+    expect(img.decodeImage(rtlWm)!.width, equals(600));
   });
 
   test('applySmartErase and autoEraseMarks remove strokes and yellow highlights', () async {

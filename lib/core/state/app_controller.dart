@@ -337,6 +337,18 @@ class AppController extends ChangeNotifier {
     } catch (_) {}
   }
 
+  bool _canUseNativeFastRender(
+    FilterParams fp,
+    PageAnnotations annotations,
+    double? forcedAspectRatio,
+  ) {
+    return forcedAspectRatio == null &&
+        annotations.isEmpty &&
+        fp.brightness.abs() < 0.01 &&
+        fp.contrast.abs() < 0.01 &&
+        fp.sharpness < 0.5;
+  }
+
   /// Updates a single page's crop quad, filter params, or annotations and re-renders.
   Future<ScannedPage?> updatePage({
     required String docId,
@@ -362,27 +374,57 @@ class AppController extends ChangeNotifier {
     if (rerender) {
       await _runBusy('Rendering page…', () async {
         final origBytes = await repository.readOriginalBytes(page);
-        final sigMap = await repository.loadSignatureBytesMap();
         final idRatio = doc.isIdCard && idx < 2
             ? (AppConstants.idCardWidthMm / AppConstants.idCardHeightMm)
             : null;
-        final rendered = await ImagePipeline.renderPage(
-          originalBytes: origBytes,
-          cropQuad: page.cropQuad,
-          filterParams: page.filterParams,
-          annotations: page.annotations,
-          signaturePngBytes: sigMap,
-          forcedAspectRatio: idRatio,
-        );
+        Uint8List outJpg;
+        Uint8List outThumb;
+        int outW;
+        int outH;
+
+        final native = _canUseNativeFastRender(
+                page.filterParams, page.annotations, idRatio)
+            ? await NativeFastImage.renderAndSplitThumb(
+                bytes: origBytes,
+                filter: page.filterParams.filter,
+                quarterTurns: page.filterParams.quarterTurns,
+                quad: page.cropQuad.isFullFrame ? null : page.cropQuad,
+                maxDim: 2200,
+                jpegQuality: 90,
+                thumbMaxDim: AppConstants.thumbnailMaxDim,
+              )
+            : null;
+
+        if (native != null) {
+          outJpg = native.jpegBytes;
+          outThumb = native.thumbnailBytes;
+          outW = native.width;
+          outH = native.height;
+        } else {
+          final sigMap = await repository.loadSignatureBytesMap();
+          final rendered = await ImagePipeline.renderPage(
+            originalBytes: origBytes,
+            cropQuad: page.cropQuad,
+            filterParams: page.filterParams,
+            annotations: page.annotations,
+            signaturePngBytes: sigMap,
+            forcedAspectRatio: idRatio,
+          );
+          outJpg = rendered.jpegBytes;
+          outThumb = rendered.thumbnailBytes;
+          outW = rendered.width;
+          outH = rendered.height;
+        }
+
         final procFile =
-            await repository.saveProcessedBytes(page.id, rendered.jpegBytes);
+            await repository.saveProcessedBytes(page.id, outJpg);
         final thumbFile =
-            await repository.saveThumbnailBytes(page.id, rendered.thumbnailBytes);
+            await repository.saveThumbnailBytes(page.id, outThumb);
         page = page.copyWith(
           processedFile: procFile,
           thumbnailFile: thumbFile,
-          width: rendered.width,
-          height: rendered.height,
+          width: outW,
+          height: outH,
         );
         // Evict stale cached FileImage bitmaps so UI updates immediately.
         await _evictPageCache(page);
@@ -434,24 +476,54 @@ class AppController extends ChangeNotifier {
         final idRatio = doc.isIdCard && i < 2
             ? (AppConstants.idCardWidthMm / AppConstants.idCardHeightMm)
             : null;
-        final rendered = await ImagePipeline.renderPage(
-          originalBytes: origBytes,
-          cropQuad: origPage.cropQuad,
-          filterParams: targetParams,
-          annotations: origPage.annotations,
-          signaturePngBytes: sigMap,
-          forcedAspectRatio: idRatio,
-        );
+        Uint8List outJpg;
+        Uint8List outThumb;
+        int outW;
+        int outH;
+
+        final native = _canUseNativeFastRender(
+                targetParams, origPage.annotations, idRatio)
+            ? await NativeFastImage.renderAndSplitThumb(
+                bytes: origBytes,
+                filter: targetParams.filter,
+                quarterTurns: targetParams.quarterTurns,
+                quad: origPage.cropQuad.isFullFrame ? null : origPage.cropQuad,
+                maxDim: 2200,
+                jpegQuality: 90,
+                thumbMaxDim: AppConstants.thumbnailMaxDim,
+              )
+            : null;
+
+        if (native != null) {
+          outJpg = native.jpegBytes;
+          outThumb = native.thumbnailBytes;
+          outW = native.width;
+          outH = native.height;
+        } else {
+          final rendered = await ImagePipeline.renderPage(
+            originalBytes: origBytes,
+            cropQuad: origPage.cropQuad,
+            filterParams: targetParams,
+            annotations: origPage.annotations,
+            signaturePngBytes: sigMap,
+            forcedAspectRatio: idRatio,
+          );
+          outJpg = rendered.jpegBytes;
+          outThumb = rendered.thumbnailBytes;
+          outW = rendered.width;
+          outH = rendered.height;
+        }
+
         final procFile =
-            await repository.saveProcessedBytes(origPage.id, rendered.jpegBytes);
-        final thumbFile = await repository.saveThumbnailBytes(
-            origPage.id, rendered.thumbnailBytes);
+            await repository.saveProcessedBytes(origPage.id, outJpg);
+        final thumbFile =
+            await repository.saveThumbnailBytes(origPage.id, outThumb);
         final nextPage = origPage.copyWith(
           processedFile: procFile,
           thumbnailFile: thumbFile,
           filterParams: targetParams,
-          width: rendered.width,
-          height: rendered.height,
+          width: outW,
+          height: outH,
         );
         await _evictPageCache(nextPage);
         updatedPages.add(nextPage);

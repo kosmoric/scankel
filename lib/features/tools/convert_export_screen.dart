@@ -9,7 +9,6 @@ import '../../core/l10n/app_localizations.dart';
 import '../../core/ocr/ocr_service.dart';
 import '../../core/pdf/pdf_generator.dart';
 import '../../core/state/app_controller.dart';
-import '../../ui/theme/app_theme.dart';
 import 'source_picker.dart';
 
 enum ConvertToolKind { toWord, toExcel, toPpt, pdfToImages, pdfToLongImage }
@@ -364,9 +363,9 @@ class _ConvertExportScreenState extends State<ConvertExportScreen> {
                   children: [
                     Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.check_circle_outline,
-                          color: AppTheme.brandVioletHighlight,
+                          color: cs.primary,
                         ),
                         const SizedBox(width: 8),
                         Expanded(

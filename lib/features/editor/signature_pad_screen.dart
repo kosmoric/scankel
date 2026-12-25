@@ -2,9 +2,10 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
+import '../../core/capture/media_picker.dart';
 import '../../core/imaging/image_pipeline.dart';
 import '../../core/l10n/app_localizations.dart';
 import '../../core/models/signature_model.dart';
@@ -132,17 +133,16 @@ class _SignaturePadScreenState extends State<SignaturePadScreen> {
   }
 
   Future<void> _importSignaturePng() async {
-    final picked = await FilePicker.pickFile(type: FileType.image);
-    final path = picked?.path;
-    if (path == null) return;
+    final file = await MediaPicker.pickSingleImage();
+    if (file == null) return;
     setState(() => _saving = true);
     try {
-      final raw = await File(path).readAsBytes();
+      final raw = await file.readAsBytes();
       final processed = await ImagePipeline.processSignatureImage(raw);
       if (!mounted) return;
       final ctrl = context.read<AppController>();
       final sig = await ctrl.saveSignature(
-        name: picked!.name.replaceAll(RegExp(r'\.[^.]+$'), ''),
+        name: p.basenameWithoutExtension(file.path),
         pngBytes: processed.pngBytes,
         aspectRatio: processed.aspectRatio,
       );

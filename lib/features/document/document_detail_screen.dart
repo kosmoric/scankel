@@ -1,8 +1,8 @@
 import 'dart:io';
 import 'dart:typed_data';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../core/capture/media_picker.dart';
 import '../../core/capture/smart_scanner_service.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/l10n/app_localizations.dart';
@@ -219,15 +219,11 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
         ),
       );
     } else {
-      final files = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: AppConstants.supportedImageExtensions,
-      );
+      final files = await MediaPicker.pickImages(multiple: true);
       if (files.isNotEmpty) {
         images = [];
         for (final f in files) {
-          final path = f.path;
-          if (path != null) images.add(await File(path).readAsBytes());
+          images.add(await f.readAsBytes());
         }
       }
     }
@@ -312,7 +308,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                 ],
               ),
               const SizedBox(height: 16),
-              // Quick circle actions (CamScanner-style)
+              // Quick circle actions
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: [
@@ -814,7 +810,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
               ),
             ),
             actions: [
-              // Prominent 1-tap PDF button (CamScanner-style)
+              // Prominent 1-tap PDF button
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 10),
                 child: FilledButton.icon(
@@ -854,7 +850,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
               ? _buildManagePagesGrid(ctrl, doc, l10n, cs)
               : Column(
                   children: [
-                    // Smooth swipeable PageView.builder with floating 1/N badge (CamScanner-style)
+                    // Smooth swipeable PageView.builder with floating 1/N badge
                     Expanded(
                       child: Stack(
                         children: [
@@ -997,7 +993,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                           },
                         ),
                       ),
-                    // Clean 5-button fixed bottom bar (CamScanner-style: Add · Edit · Share · OCR · Sign)
+                    // Clean 5-button fixed bottom bar (Add · Edit · Share · OCR · Sign)
                     Container(
                       decoration: BoxDecoration(
                         color: cs.surface,

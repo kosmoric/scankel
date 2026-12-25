@@ -417,19 +417,26 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
                               ? Curves.easeInOut.transform(_scanSweepCtrl.value)
                               : 1.0;
                           final showBeam = (_sweeping || _enhancing) && !_comparingOriginal;
+                          final showOrig = _comparingOriginal || !hasEnhanced || _sweeping;
                           return Stack(
                             alignment: Alignment.center,
                             children: [
-                              // Base image (original while sweeping, enhanced once complete)
-                              Image.memory(
-                                _comparingOriginal
-                                    ? origBytes
-                                    : (!hasEnhanced
-                                        ? origBytes
-                                        : (_sweeping ? origBytes : enhancedBytes)),
-                                fit: BoxFit.contain,
-                                gaplessPlayback: true,
-                              ),
+                              // Base image (rotate original base to match enhanced orientation)
+                              if (showOrig)
+                                RotatedBox(
+                                  quarterTurns: fp.quarterTurns % 4,
+                                  child: Image.memory(
+                                    origBytes,
+                                    fit: BoxFit.contain,
+                                    gaplessPlayback: true,
+                                  ),
+                                )
+                              else
+                                Image.memory(
+                                  enhancedBytes,
+                                  fit: BoxFit.contain,
+                                  gaplessPlayback: true,
+                                ),
                               // Enhanced image wiped cleanly from top-to-bottom under the beam
                               if (_sweeping && hasEnhanced && !_comparingOriginal)
                                 Positioned.fill(

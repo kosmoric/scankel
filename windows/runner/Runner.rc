@@ -92,9 +92,9 @@ BEGIN
             VALUE "CompanyName", "Kosmoric" "\0"
             VALUE "FileDescription", "Scankel - Free, Open-Source & Offline Document Scanner" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "argon_scanner" "\0"
+            VALUE "InternalName", "scankel" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 Kosmoric. MIT License." "\0"
-            VALUE "OriginalFilename", "argon_scanner.exe" "\0"
+            VALUE "OriginalFilename", "scankel.exe" "\0"
             VALUE "ProductName", "Scankel" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END

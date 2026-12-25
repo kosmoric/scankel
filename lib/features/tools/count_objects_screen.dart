@@ -3,7 +3,6 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../../core/imaging/advanced_tools.dart';
 import '../../core/l10n/app_localizations.dart';
-import '../../ui/theme/app_theme.dart';
 import 'source_picker.dart';
 
 /// Offline CountCam / Object Counter:
@@ -116,14 +115,14 @@ class _CountObjectsScreenState extends State<CountObjectsScreen> {
             margin: const EdgeInsets.only(right: 8),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
             decoration: BoxDecoration(
-              color: AppTheme.brandViolet.withAlpha(42),
+              color: cs.primary.withAlpha(32),
               borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: AppTheme.brandViolet),
+              border: Border.all(color: cs.primary),
             ),
             child: Text(
               '${_points.length}',
-              style: const TextStyle(
-                color: AppTheme.brandVioletHighlight,
+              style: TextStyle(
+                color: cs.primary,
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
               ),

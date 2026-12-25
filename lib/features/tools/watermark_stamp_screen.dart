@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import '../../core/imaging/advanced_tools.dart';
 import '../../core/l10n/app_localizations.dart';
 import '../../core/state/app_controller.dart';
-import '../../ui/theme/app_theme.dart';
 import '../document/document_detail_screen.dart';
 import 'source_picker.dart';
 
@@ -216,7 +215,7 @@ class _WatermarkStampScreenState extends State<WatermarkStampScreen> {
                                   shape: BoxShape.circle,
                                   border: Border.all(
                                     color: _colorVal == c
-                                        ? AppTheme.brandVioletHighlight
+                                        ? cs.primary
                                         : cs.outline,
                                     width: _colorVal == c ? 2.5 : 1,
                                   ),

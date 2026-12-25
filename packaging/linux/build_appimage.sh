@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="${1:-1.0.1}"
+VERSION="${1:-1.0.2}"
 BUNDLE_DIR="build/linux/x64/release/bundle"
 APP_DIR="build/AppDir"
 DIST_DIR="dist"
@@ -32,7 +32,7 @@ cat > "$APP_DIR/AppRun" <<'EOF'
 #!/usr/bin/env bash
 HERE="$(dirname "$(readlink -f "${0}")")"
 export LD_LIBRARY_PATH="${HERE}/usr/bin/lib:${LD_LIBRARY_PATH:-}"
-exec "${HERE}/usr/bin/argon_scanner" "$@"
+exec "${HERE}/usr/bin/scankel" "$@"
 EOF
 chmod +x "$APP_DIR/AppRun"
 

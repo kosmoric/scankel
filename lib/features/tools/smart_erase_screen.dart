@@ -5,7 +5,6 @@ import 'package:provider/provider.dart';
 import '../../core/imaging/advanced_tools.dart';
 import '../../core/l10n/app_localizations.dart';
 import '../../core/state/app_controller.dart';
-import '../../ui/theme/app_theme.dart';
 import '../document/document_detail_screen.dart';
 
 class _LiveEraseStroke {
@@ -303,6 +302,7 @@ class _EraseCanvas extends StatelessWidget {
                   painter: _EraseOverlayPainter(
                     strokes: strokes,
                     active: activeStroke,
+                    smartColor: Theme.of(context).colorScheme.primary,
                   ),
                 ),
               ),
@@ -326,8 +326,13 @@ class _EraseCanvas extends StatelessWidget {
 class _EraseOverlayPainter extends CustomPainter {
   final List<_LiveEraseStroke> strokes;
   final _LiveEraseStroke? active;
+  final Color smartColor;
 
-  const _EraseOverlayPainter({required this.strokes, required this.active});
+  const _EraseOverlayPainter({
+    required this.strokes,
+    required this.active,
+    required this.smartColor,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -337,7 +342,7 @@ class _EraseOverlayPainter extends CustomPainter {
       final paint = Paint()
         ..color = s.mode == EraseBrushMode.whiteout
             ? Colors.white.withAlpha(235)
-            : AppTheme.brandViolet.withAlpha(115)
+            : smartColor.withAlpha(115)
         ..strokeWidth = math.max(6.0, s.radiusRatio * shortEdge * 2)
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round

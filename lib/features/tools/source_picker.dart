@@ -5,13 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../core/capture/media_picker.dart';
 import '../../core/capture/smart_scanner_service.dart';
-import '../../core/constants/app_constants.dart';
 import '../../core/l10n/app_localizations.dart';
 import '../../core/models/document_model.dart';
 import '../../core/pdf/pdf_tools.dart';
 import '../../core/state/app_controller.dart';
-import '../../ui/theme/app_theme.dart';
 import '../capture/camera_scan_screen.dart';
 
 /// Represents a resolved source chosen by any offline tool (library doc, image, or PDF).
@@ -77,14 +76,14 @@ class ToolSourcePicker {
                 ),
               if (allowCamera && !Platform.isLinux)
                 ListTile(
-                  leading: const Icon(Icons.camera_alt_outlined,
-                      color: AppTheme.brandViolet),
+                  leading: Icon(Icons.camera_alt_outlined,
+                      color: Theme.of(context).colorScheme.primary),
                   title: Text(l10n.capture),
                   onTap: () => Navigator.of(ctx).pop('camera'),
                 ),
               ListTile(
-                leading: const Icon(Icons.image_outlined,
-                    color: AppTheme.brandVioletHighlight),
+                leading: Icon(Icons.image_outlined,
+                    color: Theme.of(context).colorScheme.primary),
                 title: Text(l10n.importImages),
                 onTap: () => Navigator.of(ctx).pop('image'),
               ),
@@ -113,15 +112,11 @@ class ToolSourcePicker {
     }
 
     if (mode == 'image') {
-      final picked = await FilePicker.pickFile(
-        type: FileType.custom,
-        allowedExtensions: AppConstants.supportedImageExtensions,
-      );
-      final path = picked?.path;
-      if (path == null) return null;
-      final bytes = await File(path).readAsBytes();
+      final file = await MediaPicker.pickSingleImage();
+      if (file == null) return null;
+      final bytes = await file.readAsBytes();
       return (
-        title: p.basenameWithoutExtension(path),
+        title: p.basenameWithoutExtension(file.path),
         bytes: bytes,
         doc: null,
         page: null,
@@ -176,8 +171,8 @@ class ToolSourcePicker {
                 ),
               if (hasDocs)
                 ListTile(
-                  leading: const Icon(Icons.description_outlined,
-                      color: AppTheme.brandViolet),
+                  leading: Icon(Icons.description_outlined,
+                      color: Theme.of(context).colorScheme.primary),
                   title: Text(l10n.chooseFromLibrary),
                   onTap: () => Navigator.of(ctx).pop('library'),
                 ),
@@ -236,19 +231,15 @@ class ToolSourcePicker {
     }
 
     if (mode == 'images') {
-      final picked = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: AppConstants.supportedImageExtensions,
-      );
-      if (picked.isEmpty) return null;
+      final files = await MediaPicker.pickImages(multiple: true);
+      if (files.isEmpty) return null;
       final images = <Uint8List>[];
-      for (final pf in picked) {
-        final path = pf.path;
-        if (path != null) images.add(await File(path).readAsBytes());
+      for (final f in files) {
+        images.add(await f.readAsBytes());
       }
       if (images.isEmpty) return null;
       return ToolSource(
-        title: p.basenameWithoutExtension(picked.first.path ?? 'ScankelExport'),
+        title: p.basenameWithoutExtension(files.first.path),
         pageImages: images,
       );
     }

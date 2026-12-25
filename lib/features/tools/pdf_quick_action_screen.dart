@@ -4,7 +4,6 @@ import '../../core/l10n/app_localizations.dart';
 import '../../core/models/filter_params.dart';
 import '../../core/pdf/pdf_encryptor.dart';
 import '../../core/pdf/pdf_generator.dart';
-import '../../ui/theme/app_theme.dart';
 import 'source_picker.dart';
 
 enum PdfQuickActionKind { extractPages, lockPdf, compressPdf }
@@ -221,7 +220,7 @@ class _PdfQuickActionScreenState extends State<PdfQuickActionScreen> {
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
-                          color: sel ? AppTheme.brandViolet : cs.outline,
+                          color: sel ? cs.primary : cs.outline,
                           width: sel ? 2.4 : 1,
                         ),
                       ),
@@ -293,10 +292,10 @@ class _PdfQuickActionScreenState extends State<PdfQuickActionScreen> {
                             const SizedBox(height: 4),
                             Text(
                               'Output: ${PdfGenerator.formatBytes(_resultPdf!.length)}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w700,
-                                color: AppTheme.brandVioletHighlight,
+                                color: cs.primary,
                               ),
                             ),
                           ],

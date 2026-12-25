@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
+import '../../core/capture/media_picker.dart';
 import '../../core/capture/smart_scanner_service.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/l10n/app_localizations.dart';
@@ -154,12 +155,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _handleImportImages() async {
-    final files = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: AppConstants.supportedImageExtensions,
-    );
+    final files = await MediaPicker.pickImages(multiple: true);
     if (files.isEmpty || !mounted) return;
-    await _importPaths(files.map((f) => f.path).whereType<String>().toList());
+    await _importPaths(files.map((f) => f.path).toList());
   }
 
   Future<void> _handleImportPdf() async {
@@ -185,14 +183,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _handleQuickExtractText() async {
-    final picked = await FilePicker.pickFile(
-      type: FileType.custom,
-      allowedExtensions: AppConstants.supportedImageExtensions,
-    );
-    final path = picked?.path;
-    if (path == null || !mounted) return;
+    final file = await MediaPicker.pickSingleImage();
+    if (file == null || !mounted) return;
     final ctrl = context.read<AppController>();
-    final bytes = await File(path).readAsBytes();
+    final bytes = await file.readAsBytes();
     final doc = await ctrl.createDocumentFromImages(images: [bytes]);
     if (!mounted || doc.pages.isEmpty) return;
     Navigator.of(context).push(
@@ -617,7 +611,7 @@ class _HomeScreenState extends State<HomeScreen> {
           color: cs.surfaceContainerLow,
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: isSel ? AppTheme.brandViolet : cs.outline,
+            color: isSel ? cs.primary : cs.outline,
             width: isSel ? 2.0 : 1.0,
           ),
         ),
@@ -629,7 +623,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Icon(
                   isSel ? Icons.check_circle : Icons.radio_button_unchecked,
                   color: isSel
-                      ? AppTheme.brandViolet
+                      ? cs.primary
                       : cs.onSurface.withAlpha(130),
                 ),
               ),
@@ -757,7 +751,7 @@ class _HomeScreenState extends State<HomeScreen> {
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(18),
               side: BorderSide(
-                color: isSel ? AppTheme.brandViolet : cs.outline,
+                color: isSel ? cs.primary : cs.outline,
                 width: isSel ? 2.2 : 1.0,
               ),
             ),
@@ -883,7 +877,7 @@ class _HomeScreenState extends State<HomeScreen> {
       bottom: false,
       child: Column(
         children: [
-          // Single compact top row matching CamScanner: [Logo] [Search (38px)] [Trash]
+          // Single compact top row: [Logo] [Search (38px)] [Trash]
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
             child: Row(
@@ -958,8 +952,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(
-                            color: AppTheme.brandViolet,
+                          borderSide: BorderSide(
+                            color: cs.primary,
                             width: 1.2,
                           ),
                         ),
@@ -1055,11 +1049,10 @@ class _HomeScreenState extends State<HomeScreen> {
                                   const SizedBox(height: 16),
                                   OutlinedButton(
                                     style: OutlinedButton.styleFrom(
-                                      foregroundColor:
-                                          AppTheme.brandVioletHighlight,
+                                      foregroundColor: cs.primary,
                                       backgroundColor: Colors.transparent,
-                                      side: const BorderSide(
-                                        color: AppTheme.brandViolet,
+                                      side: BorderSide(
+                                        color: cs.primary,
                                         width: 1.3,
                                       ),
                                       shape: RoundedRectangleBorder(
@@ -1230,8 +1223,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(
-                      color: AppTheme.brandViolet,
+                    borderSide: BorderSide(
+                      color: cs.primary,
                       width: 1.2,
                     ),
                   ),
@@ -1239,7 +1232,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ),
-          // CamScanner-style 3 quick-action cards: Import Files | Import Images | Create Folder
+          // 3 quick-action cards: Import Files | Import Images | Create Folder
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
             child: Row(
@@ -1875,7 +1868,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         color: AppTheme.darkPanel,
                         borderRadius: BorderRadius.circular(22),
                         border: Border.all(
-                          color: AppTheme.brandViolet,
+                          color: Colors.white,
                           width: 1.5,
                         ),
                       ),
@@ -1883,7 +1876,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           const Icon(Icons.file_download_outlined,
-                              color: AppTheme.brandVioletHighlight, size: 42),
+                              color: Colors.white, size: 42),
                           const SizedBox(height: 12),
                           Text(
                             l10n.dropHint,
@@ -1981,9 +1974,9 @@ class _DashedPaperPainter extends CustomPainter {
       );
     }
 
-    // Subtle violet dashed border around bottom/left edges
+    // Subtle monochrome dashed border around bottom/left edges
     final dashPaint = Paint()
-      ..color = AppTheme.brandViolet.withAlpha(180)
+      ..color = (isDark ? Colors.white : const Color(0xFF09090B)).withAlpha(140)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.6;
     for (double x = rect.left + 2; x < rect.right - 6; x += 9) {
@@ -2098,7 +2091,7 @@ class _NavItem extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 2),
       child: Material(
         color: selected
-            ? AppTheme.brandViolet.withAlpha(isDark ? 38 : 24)
+            ? cs.primary.withAlpha(isDark ? 32 : 18)
             : Colors.transparent,
         borderRadius: BorderRadius.circular(16),
         child: InkWell(
@@ -2110,7 +2103,7 @@ class _NavItem extends StatelessWidget {
                 ? BoxDecoration(
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(
-                      color: AppTheme.brandViolet.withAlpha(isDark ? 120 : 90),
+                      color: cs.primary.withAlpha(isDark ? 110 : 80),
                       width: 1,
                     ),
                   )
@@ -2141,9 +2134,7 @@ class _NavItem extends StatelessWidget {
                     '$trailingCount',
                     style: TextStyle(
                       fontSize: 12,
-                      color: selected
-                          ? AppTheme.brandVioletHighlight
-                          : inactiveColor,
+                      color: selected ? cs.primary : inactiveColor,
                       fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                     ),
                   ),

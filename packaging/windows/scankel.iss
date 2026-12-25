@@ -2,13 +2,13 @@
 ; Built by Kosmoric — Free, Open-Source & Offline
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.1"
+  #define MyAppVersion "1.0.2"
 #endif
 
 #define MyAppName "Scankel"
 #define MyAppPublisher "Kosmoric"
 #define MyAppURL "https://github.com/kosmoric/scankel"
-#define MyAppExeName "argon_scanner.exe"
+#define MyAppExeName "scankel.exe"
 
 [Setup]
 AppId={{8D4F63B0-1C2E-4E91-9A7B-5C3D2E1F0A88}
