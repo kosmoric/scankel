@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="${1:-1.0.0}"
+VERSION="${1:-1.0.1}"
 BUNDLE_DIR="build/linux/x64/release/bundle"
 APP_DIR="build/AppDir"
 DIST_DIR="dist"

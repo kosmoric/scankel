@@ -4,11 +4,13 @@ class AppConstants {
 
   static const String appName = 'Scankel';
   static const String organization = 'Kosmoric';
-  static const String appVersion = '1.0.0';
+  static const String appVersion = '1.0.1';
   static const String aboutTagline =
       'Built by Kosmoric — Free, Open-Source & Offline';
-  static const String websiteUrl = 'https://kynstel.pages.dev';
+  static const String websiteUrl = 'https://kosmoric.github.io/scankel';
   static const String githubUrl = 'https://github.com/kosmoric/scankel';
+  static const String kynstelUrl = 'https://kynstel.pages.dev';
+  static const String cutkelUrl = 'https://kosmoric.github.io/cutkel';
   static const String licenseName = 'MIT License';
 
   /// Physical A4 dimensions in PDF points (72 pt / inch).

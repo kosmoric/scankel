@@ -153,6 +153,9 @@ class AppLocalizations {
   String get idCardCutBorder => t('idCardCutBorder');
   String get autoCapture => t('autoCapture');
   String get about => t('about');
+  String get moreByKosmoric => t('moreByKosmoric');
+  String get kynstelDesc => t('kynstelDesc');
+  String get cutkelDesc => t('cutkelDesc');
   String get privacyNotice => t('privacyNotice');
   String get copyLink => t('copyLink');
   String get copied => t('copied');
@@ -362,6 +365,9 @@ class AppLocalizations {
     'autoCapture': 'Auto-capture in Manual Camera',
     'savedLocally': '{n} saved locally',
     'about': 'About',
+    'moreByKosmoric': 'More by Kosmoric',
+    'kynstelDesc': 'AI platform by Kosmoric',
+    'cutkelDesc': 'Free, offline video editor',
     'privacyNotice':
         'Zero ads · Zero watermarks · Zero accounts · 100% offline local storage.',
     'copyLink': 'Copy link',
@@ -583,6 +589,9 @@ class AppLocalizations {
     'autoCapture': 'التقاط تلقائي في الكاميرا اليدوية',
     'savedLocally': '{n} محفوظ محلياً',
     'about': 'حول التطبيق',
+    'moreByKosmoric': 'المزيد من Kosmoric',
+    'kynstelDesc': 'منصة ذكاء اصطناعي من Kosmoric',
+    'cutkelDesc': 'محرر فيديو مجاني دون إنترنت',
     'privacyNotice': 'بلا إعلانات · بلا علامات مائية · بلا حسابات · يعمل بالكامل دون إنترنت.',
     'copyLink': 'نسخ الرابط',
     'copied': 'تم النسخ',
@@ -803,6 +812,9 @@ class AppLocalizations {
     'autoCapture': 'گرتنی خۆکار لە کامێرای دەستیدا',
     'savedLocally': '{n} لەسەر ئامێرەکە پاشەکەوتکراوە',
     'about': 'دەربارە',
+    'moreByKosmoric': 'بەرهەمەکانی تری Kosmoric',
+    'kynstelDesc': 'پلاتفۆرمی AI لەلایەن Kosmoric',
+    'cutkelDesc': 'دەستکاریکەری ڤیدیۆی بێبەرامبەر و ئۆفلاین',
     'privacyNotice':
         'بێ ڕێکلام · بێ واتەرمارک · بێ هەژمار · بە تەواوی بێ ئینتەرنێت کاردەکات.',
     'copyLink': 'کۆپیکردنی لینک',
