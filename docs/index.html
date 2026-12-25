@@ -839,7 +839,7 @@
     <section class="hero">
       <div class="container">
         <div class="badges">
-          <span class="pill pill-white"><span class="pill-dot"></span><span id="version-badge">v1.0.1</span></span>
+          <span class="pill pill-white"><span class="pill-dot"></span><span id="version-badge">v1.0.3</span></span>
           <span class="pill">100% OFFLINE</span>
           <span class="pill">MIT LICENSE</span>
         </div>
@@ -919,7 +919,7 @@
             <h2>All Platforms</h2>
           </div>
           <p class="section-note">
-            Release <span id="dl-version" style="font-family:var(--mono);color:var(--text);">v1.0.1</span> &middot;
+            Release <span id="dl-version" style="font-family:var(--mono);color:var(--text);">v1.0.3</span> &middot;
             <a id="release-notes-link" href="https://github.com/kosmoric/scankel/releases/latest" target="_blank" rel="noopener">View release notes</a>
           </p>
         </div>
@@ -1256,9 +1256,17 @@
             }
           } else if (name.endsWith(".appimage")) {
             found.linux.primary = a;
+          } else if (name.endsWith(".deb")) {
+            found.linux.extras.push({ label: "Installer (.deb)", asset: a, order: 1 });
           } else if (name.indexOf("linux") !== -1 && name.endsWith(".tar.gz")) {
-            found.linux.extras.push({ label: "Archive (.tar.gz)", asset: a });
+            found.linux.extras.push({ label: "Archive (.tar.gz)", asset: a, order: 2 });
           }
+        }
+
+        if (found.linux.extras.length > 1) {
+          found.linux.extras.sort(function (a, b) {
+            return (a.order || 9) - (b.order || 9);
+          });
         }
 
         if (!found.windows.primary && found.windows.extras.length > 0) {

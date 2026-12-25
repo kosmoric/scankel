@@ -160,11 +160,61 @@ jobs:
           chmod +x packaging/linux/build_appimage.sh
           ./packaging/linux/build_appimage.sh "$APP_VERSION"
 
+      - name: Package Linux .deb Installer
+        env:
+          APP_VERSION: ${{ needs.determine-version.outputs.version }}
+        run: |
+          DEB_DIR="build/deb/scankel"
+          rm -rf "$DEB_DIR"
+          mkdir -p "$DEB_DIR/DEBIAN"
+          mkdir -p "$DEB_DIR/opt/scankel"
+          mkdir -p "$DEB_DIR/usr/bin"
+          mkdir -p "$DEB_DIR/usr/share/applications"
+          mkdir -p "$DEB_DIR/usr/share/icons/hicolor/256x256/apps"
+          mkdir -p dist
+
+          cp -r build/linux/x64/release/bundle/* "$DEB_DIR/opt/scankel/"
+          chmod 0755 "$DEB_DIR/opt/scankel/scankel"
+          ln -s /opt/scankel/scankel "$DEB_DIR/usr/bin/scankel"
+          cp packaging/linux/scankel.desktop "$DEB_DIR/usr/share/applications/scankel.desktop"
+          cp assets/icon/scankel_256.png "$DEB_DIR/usr/share/icons/hicolor/256x256/apps/scankel.png"
+          chmod 0644 "$DEB_DIR/usr/share/applications/scankel.desktop" "$DEB_DIR/usr/share/icons/hicolor/256x256/apps/scankel.png"
+
+          cat > "$DEB_DIR/DEBIAN/control" <<EOF
+          Package: scankel
+          Version: ${APP_VERSION}
+          Section: office
+          Priority: optional
+          Architecture: amd64
+          Maintainer: Kosmoric <https://kosmoric.github.io/scankel/>
+          Homepage: https://kosmoric.github.io/scankel/
+          Depends: libgtk-3-0, libstdc++6, liblzma5
+          Description: Clean, free, open-source offline document scanner by Kosmoric.
+          EOF
+
+          cat > "$DEB_DIR/DEBIAN/postinst" <<'EOF'
+          #!/bin/sh
+          set -e
+          if command -v update-desktop-database >/dev/null 2>&1; then
+            update-desktop-database -q /usr/share/applications || true
+          fi
+          if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+            gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
+          fi
+          exit 0
+          EOF
+          chmod 0755 "$DEB_DIR/DEBIAN" "$DEB_DIR/DEBIAN/postinst"
+          chmod 0644 "$DEB_DIR/DEBIAN/control"
+
+          dpkg-deb --root-owner-group --build "$DEB_DIR" "dist/Scankel-${APP_VERSION}-linux-x64.deb"
+          ls -lh "dist/Scankel-${APP_VERSION}-linux-x64.deb"
+
       - uses: actions/upload-artifact@v4
         with:
           name: scankel-linux
           path: |
             dist/*.AppImage
+            dist/*.deb
             dist/*.tar.gz
 
   release:
@@ -195,7 +245,7 @@ jobs:
             ### Downloads
             - **Android:** `Scankel-*-android-arm64-v8a.apk` (recommended for most modern phones), `armeabi-v7a`, or `x86_64`
             - **Windows:** `Scankel-*-windows-x64-setup.exe` (installer) or `*-portable.zip`
-            - **Linux:** `Scankel-*-x86_64.AppImage` or `*-linux-x64.tar.gz`
+            - **Linux:** `Scankel-*-x86_64.AppImage`, `*-linux-x64.deb` (Ubuntu/Debian/Mint), or `*-linux-x64.tar.gz`
 
             > **Desktop Offline OCR:** Install `tesseract-ocr` (`tesseract-ocr-eng`, plus optional `tesseract-ocr-ara` / `tesseract-ocr-kur`) on Linux/Windows for offline OCR, or Windows uses the built-in Windows Media OCR fallback automatically.
           files: |
@@ -203,4 +253,5 @@ jobs:
             artifacts/*.exe
             artifacts/*.zip
             artifacts/*.AppImage
+            artifacts/*.deb
             artifacts/*.tar.gz
