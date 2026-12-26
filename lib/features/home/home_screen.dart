@@ -1983,9 +1983,10 @@ class _HomeScreenState extends State<HomeScreen> {
       children: List<Widget>.generate(tabs.length, (i) {
         final active = _tabIndex == i;
         return IgnorePointer(
+          key: ValueKey<String>('mobile_tab_slot_$i'),
           ignoring: !active,
-          child: TickerMode(
-            enabled: active,
+          child: ExcludeSemantics(
+            excluding: !active,
             child: AnimatedOpacity(
               opacity: active ? 1.0 : 0.0,
               duration: const Duration(milliseconds: 180),
@@ -1994,7 +1995,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 scale: active ? 1.0 : 0.988,
                 duration: const Duration(milliseconds: 180),
                 curve: Curves.easeOutCubic,
-                child: tabs[i],
+                child: TickerMode(
+                  enabled: active,
+                  child: tabs[i],
+                ),
               ),
             ),
           ),
@@ -2083,6 +2087,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         key: _mobileNavItemKeys[i],
                         pressedScale: 0.94,
                         child: GestureDetector(
+                          key: ValueKey<String>('mobile_dock_tab_$i'),
                           behavior: HitTestBehavior.opaque,
                           onTap: () {
                             FocusScope.of(context).unfocus();
@@ -2091,43 +2096,24 @@ class _HomeScreenState extends State<HomeScreen> {
                               setState(() => _tabIndex = i);
                             }
                           },
-                          child: AnimatedSize(
-                            duration: const Duration(milliseconds: 220),
+                          child: AnimatedPadding(
+                            duration: const Duration(milliseconds: 210),
                             curve: Curves.easeOutCubic,
-                            alignment: Alignment.center,
-                            child: Container(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: selected ? 14 : 12,
+                            ),
+                            child: SizedBox(
                               height: 46,
-                              padding: EdgeInsets.symmetric(
-                                horizontal: selected ? 14 : 12,
-                              ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   iconWidget,
-                                  if (selected) ...[
-                                    const SizedBox(width: 6),
-                                    ConstrainedBox(
-                                      constraints: BoxConstraints(
-                                        maxWidth: maxLabelWidth,
-                                      ),
-                                      child: AnimatedOpacity(
-                                        opacity: selected ? 1.0 : 0.0,
-                                        duration:
-                                            const Duration(milliseconds: 170),
-                                        child: Text(
-                                          label,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 12.5,
-                                            fontWeight: FontWeight.w600,
-                                            letterSpacing: -0.1,
-                                            color: activeColor,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
+                                  _ExpandingDockLabel(
+                                    expanded: selected,
+                                    label: label,
+                                    maxWidth: maxLabelWidth,
+                                    color: activeColor,
+                                  ),
                                 ],
                               ),
                             ),
@@ -2572,6 +2558,111 @@ class _NavItemState extends State<_NavItem> {
                           ],
                         ),
                 ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Smoothly expands/collapses the active floating-dock label with [ClipRect],
+/// RTL-aware horizontal [Align.widthFactor], and a staged [FadeTransition] so
+/// labels never show clipped partial letters (e.g., "Hom") mid-transition.
+class _ExpandingDockLabel extends StatefulWidget {
+  final bool expanded;
+  final String label;
+  final double maxWidth;
+  final Color color;
+
+  const _ExpandingDockLabel({
+    required this.expanded,
+    required this.label,
+    required this.maxWidth,
+    required this.color,
+  });
+
+  @override
+  State<_ExpandingDockLabel> createState() => _ExpandingDockLabelState();
+}
+
+class _ExpandingDockLabelState extends State<_ExpandingDockLabel>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _sizeFactor;
+  late final Animation<double> _fadeFactor;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 210),
+      reverseDuration: const Duration(milliseconds: 150),
+      value: widget.expanded ? 1.0 : 0.0,
+    );
+    _sizeFactor = CurvedAnimation(
+      parent: _ctrl,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    _fadeFactor = CurvedAnimation(
+      parent: _ctrl,
+      curve: const Interval(0.38, 1.0, curve: Curves.easeOut),
+      reverseCurve: const Interval(0.0, 0.45, curve: Curves.easeOut),
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _ExpandingDockLabel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.expanded != widget.expanded) {
+      if (widget.expanded) {
+        _ctrl.forward();
+      } else {
+        _ctrl.reverse();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _sizeFactor,
+      builder: (context, child) {
+        final factor = _sizeFactor.value.clamp(0.0, 1.0);
+        if (factor == 0.0) return const SizedBox.shrink();
+        return ClipRect(
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            widthFactor: factor,
+            child: child,
+          ),
+        );
+      },
+      child: FadeTransition(
+        opacity: _fadeFactor,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.only(start: 6),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: widget.maxWidth),
+            child: Text(
+              widget.label,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.clip,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -0.1,
+                color: widget.color,
               ),
             ),
           ),

@@ -52,6 +52,10 @@ class SettingsScreen extends StatelessWidget {
           ),
         );
 
+    final media = MediaQuery.of(context);
+    final isMobile = media.size.width < 820;
+    final bottomPadding = isMobile ? 104.0 + media.padding.bottom : 24.0;
+
     return Theme(
       data: Theme.of(context).copyWith(
         cardTheme: cardTheme,
@@ -64,7 +68,7 @@ class SettingsScreen extends StatelessWidget {
           title: Text(l10n.settings),
         ),
         body: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 118),
+          padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPadding),
           children: [
             _SectionHeader(l10n.theme, color: textMuted),
             Card(
