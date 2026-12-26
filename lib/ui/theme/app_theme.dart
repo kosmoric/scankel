@@ -114,26 +114,31 @@ class AppTheme {
         ),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: lightBackground,
+        backgroundColor: lightBackground.withValues(alpha: 0.94),
         surfaceTintColor: Colors.transparent,
+        elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(22),
-          side: const BorderSide(color: lightBorder),
+          side: BorderSide(color: Colors.black.withValues(alpha: 0.10)),
         ),
       ),
-      bottomSheetTheme: const BottomSheetThemeData(
-        backgroundColor: lightBackground,
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: lightBackground.withValues(alpha: 0.95),
+        modalBarrierColor: const Color(0x66000000),
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          side: BorderSide(color: Colors.black.withValues(alpha: 0.09)),
         ),
       ),
       popupMenuTheme: PopupMenuThemeData(
-        color: lightBackground,
+        color: lightBackground.withValues(alpha: 0.95),
         surfaceTintColor: Colors.transparent,
+        elevation: 6,
+        shadowColor: const Color(0x22000000),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: lightBorder),
+          side: BorderSide(color: Colors.black.withValues(alpha: 0.09)),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
@@ -284,26 +289,31 @@ class AppTheme {
         ),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: darkPanel,
+        backgroundColor: const Color(0xFF141417).withValues(alpha: 0.93),
         surfaceTintColor: Colors.transparent,
+        elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(22),
-          side: const BorderSide(color: darkBorder),
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
         ),
       ),
-      bottomSheetTheme: const BottomSheetThemeData(
-        backgroundColor: darkPanel,
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: const Color(0xFF141417).withValues(alpha: 0.94),
+        modalBarrierColor: const Color(0x88000000),
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
         ),
       ),
       popupMenuTheme: PopupMenuThemeData(
-        color: darkPanel,
+        color: const Color(0xFF141417).withValues(alpha: 0.95),
         surfaceTintColor: Colors.transparent,
+        elevation: 8,
+        shadowColor: const Color(0x66000000),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: darkBorder),
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.13)),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(

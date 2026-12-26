@@ -4,7 +4,7 @@ class AppConstants {
 
   static const String appName = 'Scankel';
   static const String organization = 'Kosmoric';
-  static const String appVersion = '1.0.6';
+  static const String appVersion = '1.0.7';
   static const String aboutTagline =
       'Built by Kosmoric — Free, Open-Source & Offline';
   static const String websiteUrl = 'https://kosmoric.github.io/scankel';

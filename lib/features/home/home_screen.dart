@@ -1,9 +1,10 @@
 import 'dart:io';
-import 'dart:typed_data';
+import 'dart:ui' show lerpDouble;
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart' hide TextDirection;
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 import '../../core/capture/media_picker.dart';
@@ -14,8 +15,9 @@ import '../../core/models/document_model.dart';
 import '../../core/models/filter_params.dart';
 import '../../core/state/app_controller.dart';
 import '../../ui/theme/app_theme.dart';
-import '../../ui/widgets/scankel_logo.dart';
 import '../../ui/widgets/empty_state.dart';
+import '../../ui/widgets/glass_surface.dart';
+import '../../ui/widgets/scankel_logo.dart';
 import '../../ui/widgets/tool_icon.dart';
 import '../capture/camera_scan_screen.dart';
 import '../capture/capture_review_screen.dart';
@@ -30,14 +32,14 @@ import 'tools_hub_screen.dart';
 import 'trash_screen.dart';
 
 /// Main Scankel shell:
-/// - **Mobile (`<820px`)**: Sleek 4-tab bottom navigation bar (`Home | Files | Tools | Settings`)
-///   matching the reference scanner layout in Kosmoric dark/violet branding:
+/// - **Mobile (`<820px`)**: Floating smoked-glass expanding-pill bottom dock (`Home | Files | Tools | Settings`)
+///   in Kosmoric monochrome branding:
 ///   - `Home`: Search bar + 4×2 circular Quick Tools grid + elevated rounded `Recents` sheet
-///     with minimalist paper empty state, violet-outlined `Scan new docs` button, & circular camera FAB.
+///     with minimalist paper empty state, monochrome `Scan new docs` button, & glass-halo camera FAB.
 ///   - `Files`: Full library with folder pills, List/Grid toggle, sort, Trash, & Multi-Select batch bar.
 ///   - `Tools`: Categorized offline tool hub.
 ///   - `Settings`: Theme, RTL languages, defaults, signatures, storage & Kosmoric About.
-/// - **Desktop (`>=820px`)**: Responsive sidebar + full library workspace with drag-and-drop import.
+/// - **Desktop (`>=820px`)**: Collapsible floating smoked-glass sidebar + full library workspace with drag-and-drop import.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -49,10 +51,27 @@ class _HomeScreenState extends State<HomeScreen> {
   final TextEditingController _searchCtrl = TextEditingController();
   bool _dragging = false;
   bool _isListView = true;
+  bool _sidebarCollapsed = false;
   int _tabIndex = 0; // 0=Home, 1=Files, 2=Tools, 3=Settings
   final Set<String> _selectedIds = {};
 
+  final GlobalKey _mobileNavStackKey = GlobalKey();
+  final List<GlobalKey> _mobileNavItemKeys =
+      List<GlobalKey>.generate(4, (_) => GlobalKey());
+
+  final GlobalKey _sidebarStackKey = GlobalKey();
+  final List<GlobalKey> _sidebarItemKeys = <GlobalKey>[];
+
   bool get _inSelectionMode => _selectedIds.isNotEmpty;
+
+  void _ensureSidebarKeys(int count) {
+    while (_sidebarItemKeys.length < count) {
+      _sidebarItemKeys.add(GlobalKey());
+    }
+    if (_sidebarItemKeys.length > count) {
+      _sidebarItemKeys.removeRange(count, _sidebarItemKeys.length);
+    }
+  }
 
   @override
   void dispose() {
@@ -107,7 +126,7 @@ class _HomeScreenState extends State<HomeScreen> {
         );
         if (!mounted) return;
         Navigator.of(context).push(
-          MaterialPageRoute(
+          SmoothFadeSlideRoute(
             builder: (_) => DocumentDetailScreen(documentId: doc.id),
           ),
         );
@@ -123,18 +142,11 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     final reviewed = await Navigator.of(context).push<CaptureReviewResult>(
-      PageRouteBuilder<CaptureReviewResult>(
-        opaque: true,
-        transitionDuration: const Duration(milliseconds: 160),
-        reverseTransitionDuration: const Duration(milliseconds: 160),
-        pageBuilder: (_, _, _) => CameraScanScreen(
+      SmoothFadeSlideRoute<CaptureReviewResult>(
+        builder: (_) => CameraScanScreen(
           initialAutoCapture: autoCap,
           noticeMessage: fallbackNotice,
           openReviewDirectly: true,
-        ),
-        transitionsBuilder: (_, animation, _, child) => FadeTransition(
-          opacity: animation,
-          child: child,
         ),
       ),
     );
@@ -148,7 +160,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     if (!mounted) return;
     Navigator.of(context).push(
-      MaterialPageRoute(
+      SmoothFadeSlideRoute(
         builder: (_) => DocumentDetailScreen(documentId: doc.id),
       ),
     );
@@ -190,7 +202,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final doc = await ctrl.createDocumentFromImages(images: [bytes]);
     if (!mounted || doc.pages.isEmpty) return;
     Navigator.of(context).push(
-      MaterialPageRoute(
+      SmoothFadeSlideRoute(
         builder: (_) => OcrViewerScreen(
           documentId: doc.id,
           pageId: doc.pages.first.id,
@@ -236,7 +248,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (lastOpened != null && mounted) {
       Navigator.of(context).push(
-        MaterialPageRoute(
+        SmoothFadeSlideRoute(
           builder: (_) => DocumentDetailScreen(documentId: lastOpened!.id),
         ),
       );
@@ -262,21 +274,25 @@ class _HomeScreenState extends State<HomeScreen> {
     final cs = Theme.of(context).colorScheme;
     final action = await showModalBottomSheet<String>(
       context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.edit_outlined),
-              title: Text(l10n.rename),
-              onTap: () => Navigator.of(ctx).pop('rename'),
-            ),
-            ListTile(
-              leading: Icon(Icons.delete_outline, color: cs.error),
-              title: Text(l10n.delete, style: TextStyle(color: cs.error)),
-              onTap: () => Navigator.of(ctx).pop('delete'),
-            ),
-          ],
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => KosmoricGlass(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: Text(l10n.rename),
+                onTap: () => Navigator.of(ctx).pop('rename'),
+              ),
+              ListTile(
+                leading: Icon(Icons.delete_outline, color: cs.error),
+                title: Text(l10n.delete, style: TextStyle(color: cs.error)),
+                onTap: () => Navigator.of(ctx).pop('delete'),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -301,27 +317,31 @@ class _HomeScreenState extends State<HomeScreen> {
     final l10n = AppLocalizations.of(context);
     return showModalBottomSheet<String?>(
       context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.folder_off_outlined),
-              title: Text(l10n.rootFolder),
-              trailing: currentFolderId == null && !_inSelectionMode
-                  ? const Icon(Icons.check)
-                  : null,
-              onTap: () => Navigator.of(ctx).pop('__ROOT__'),
-            ),
-            ...ctrl.folders.map((folder) => ListTile(
-                  leading: const Icon(Icons.folder_outlined),
-                  title: Text(folder.name),
-                  trailing: currentFolderId == folder.id
-                      ? const Icon(Icons.check)
-                      : null,
-                  onTap: () => Navigator.of(ctx).pop(folder.id),
-                )),
-          ],
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => KosmoricGlass(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.folder_off_outlined),
+                title: Text(l10n.rootFolder),
+                trailing: currentFolderId == null && !_inSelectionMode
+                    ? const Icon(Icons.check)
+                    : null,
+                onTap: () => Navigator.of(ctx).pop('__ROOT__'),
+              ),
+              ...ctrl.folders.map((folder) => ListTile(
+                    leading: const Icon(Icons.folder_outlined),
+                    title: Text(folder.name),
+                    trailing: currentFolderId == folder.id
+                        ? const Icon(Icons.check)
+                        : null,
+                    onTap: () => Navigator.of(ctx).pop(folder.id),
+                  )),
+            ],
+          ),
         ),
       ),
     );
@@ -365,7 +385,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final merged = await ctrl.mergeDocumentsIntoNew(ids);
     if (merged != null && mounted) {
       Navigator.of(context).push(
-        MaterialPageRoute(
+        SmoothFadeSlideRoute(
           builder: (_) => DocumentDetailScreen(documentId: merged.id),
         ),
       );
@@ -429,7 +449,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ToolIconKind.pdfTools,
         l10n.pdfTools,
         () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const PdfToolsScreen()),
+              SmoothFadeSlideRoute(builder: (_) => const PdfToolsScreen()),
             ),
       ),
       (
@@ -446,7 +466,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ToolIconKind.idCard,
         l10n.idCardMode,
         () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const IdCardFlowScreen()),
+              SmoothFadeSlideRoute(builder: (_) => const IdCardFlowScreen()),
             ),
       ),
       (
@@ -458,7 +478,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ToolIconKind.signature,
         l10n.signature,
         () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const SignaturePadScreen()),
+              SmoothFadeSlideRoute(builder: (_) => const SignaturePadScreen()),
             ),
       ),
       (
@@ -466,10 +486,11 @@ class _HomeScreenState extends State<HomeScreen> {
         l10n.allTools,
         () {
           if (isMobile) {
+            HapticFeedback.selectionClick();
             setState(() => _tabIndex = 2);
           } else {
             Navigator.of(context).push(
-              MaterialPageRoute(
+              SmoothFadeSlideRoute(
                 builder: (_) => ToolsHubScreen(
                   onSmartScan: () => _handleScan(),
                   onManualCamera: () => _handleScan(forceManualCamera: true),
@@ -493,34 +514,36 @@ class _HomeScreenState extends State<HomeScreen> {
           runSpacing: 10,
           children: items.map((entry) {
             final (kind, label, onTap) = entry;
-            return InkWell(
-              borderRadius: BorderRadius.circular(14),
-              onTap: onTap,
-              child: SizedBox(
-                width: 82,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ToolIconCircle(
-                        kind: kind,
-                        circleSize: 42,
-                        iconSize: 21,
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: cs.onSurface.withAlpha(230),
+            return TactileScale(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: onTap,
+                child: SizedBox(
+                  width: 82,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ToolIconCircle(
+                          kind: kind,
+                          circleSize: 42,
+                          iconSize: 21,
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 5),
+                        Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            color: cs.onSurface.withAlpha(230),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -533,32 +556,34 @@ class _HomeScreenState extends State<HomeScreen> {
     Widget buildGridCell((ToolIconKind, String, VoidCallback) entry) {
       final (kind, label, onTap) = entry;
       return Expanded(
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ToolIconCircle(
-                  kind: kind,
-                  circleSize: 44,
-                  iconSize: 22,
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 11.2,
-                    fontWeight: FontWeight.w500,
-                    color: cs.onSurface.withAlpha(232),
+        child: TactileScale(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ToolIconCircle(
+                    kind: kind,
+                    circleSize: 44,
+                    iconSize: 22,
                   ),
-                ),
-              ],
+                  const SizedBox(height: 5),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 11.2,
+                      fontWeight: FontWeight.w500,
+                      color: cs.onSurface.withAlpha(232),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -591,20 +616,22 @@ class _HomeScreenState extends State<HomeScreen> {
         : null;
     final isSel = allowSelection && _selectedIds.contains(doc.id);
 
-    return InkWell(
-      borderRadius: BorderRadius.circular(18),
-      onTap: () {
-        if (allowSelection && _inSelectionMode) {
-          _toggleSelection(doc.id);
-        } else {
-          Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => DocumentDetailScreen(documentId: doc.id),
-            ),
-          );
-        }
-      },
-      onLongPress: allowSelection ? () => _toggleSelection(doc.id) : null,
+    return TactileScale(
+      pressedScale: 0.985,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () {
+          if (allowSelection && _inSelectionMode) {
+            _toggleSelection(doc.id);
+          } else {
+            Navigator.of(context).push(
+              SmoothFadeSlideRoute(
+                builder: (_) => DocumentDetailScreen(documentId: doc.id),
+              ),
+            );
+          }
+        },
+        onLongPress: allowSelection ? () => _toggleSelection(doc.id) : null,
       child: Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
@@ -704,6 +731,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
       ),
+      ),
     );
   }
 
@@ -716,7 +744,7 @@ class _HomeScreenState extends State<HomeScreen> {
     required bool isWide,
   }) {
     return GridView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
+      padding: EdgeInsets.fromLTRB(16, 4, 16, isWide ? 48 : 160),
       gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: isWide ? 220 : 195,
         mainAxisSpacing: 12,
@@ -731,20 +759,22 @@ class _HomeScreenState extends State<HomeScreen> {
             : null;
         final isSel = _selectedIds.contains(doc.id);
 
-        return InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: () {
-            if (_inSelectionMode) {
-              _toggleSelection(doc.id);
-            } else {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => DocumentDetailScreen(documentId: doc.id),
-                ),
-              );
-            }
-          },
-          onLongPress: () => _toggleSelection(doc.id),
+        return TactileScale(
+          pressedScale: 0.98,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: () {
+              if (_inSelectionMode) {
+                _toggleSelection(doc.id);
+              } else {
+                Navigator.of(context).push(
+                  SmoothFadeSlideRoute(
+                    builder: (_) => DocumentDetailScreen(documentId: doc.id),
+                  ),
+                );
+              }
+            },
+            onLongPress: () => _toggleSelection(doc.id),
           child: Card(
             margin: EdgeInsets.zero,
             clipBehavior: Clip.antiAlias,
@@ -854,6 +884,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ],
             ),
+          ),
           ),
         );
       },
@@ -971,7 +1002,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   icon: const Icon(Icons.delete_outline, size: 22),
                   onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const TrashScreen()),
+                    SmoothFadeSlideRoute(builder: (_) => const TrashScreen()),
                   ),
                 ),
               ],
@@ -1007,7 +1038,10 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         const Spacer(),
                         TextButton(
-                          onPressed: () => setState(() => _tabIndex = 1),
+                          onPressed: () {
+                            HapticFeedback.selectionClick();
+                            setState(() => _tabIndex = 1);
+                          },
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -1033,7 +1067,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: recentDocs.isEmpty
                         ? Center(
                             child: SingleChildScrollView(
-                              padding: const EdgeInsets.only(bottom: 52),
+                              padding: const EdgeInsets.only(bottom: 92),
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
@@ -1077,7 +1111,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                           )
                         : ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 92),
+                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 160),
                             itemCount: recentDocs.length > 15
                                 ? 15
                                 : recentDocs.length,
@@ -1146,7 +1180,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   tooltip: l10n.trash,
                   icon: const Icon(Icons.delete_outline),
                   onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const TrashScreen()),
+                    SmoothFadeSlideRoute(builder: (_) => const TrashScreen()),
                   ),
                 ),
               ],
@@ -1356,7 +1390,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   )
                 : _isListView
                     ? ListView.separated(
-                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 160),
                         itemCount: docs.length,
                         separatorBuilder: (_, _) => const SizedBox(height: 10),
                         itemBuilder: (_, idx) => _buildDocListTile(
@@ -1388,11 +1422,8 @@ class _HomeScreenState extends State<HomeScreen> {
     AppLocalizations l10n,
     ColorScheme cs,
   ) {
-    return Container(
-      decoration: BoxDecoration(
-        color: cs.surface,
-        border: Border(top: BorderSide(color: cs.outline)),
-      ),
+    return KosmoricGlass(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       child: SafeArea(
         top: false,
@@ -1428,132 +1459,325 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildCircularCameraFab(AppLocalizations l10n) {
     final cs = Theme.of(context).colorScheme;
-    return FloatingActionButton(
-      onPressed: Platform.isLinux ? _handleImportAny : () => _handleScan(),
-      tooltip: Platform.isLinux ? l10n.importFiles : l10n.smartScan,
-      backgroundColor: cs.primary,
-      foregroundColor: cs.onPrimary,
-      elevation: 4,
-      shape: const CircleBorder(),
-      child: Icon(
-        Platform.isLinux ? Icons.upload_file_outlined : Icons.camera_alt_rounded,
-        size: 27,
+    final onTap =
+        Platform.isLinux ? _handleImportAny : () => _handleScan();
+    final tip = Platform.isLinux ? l10n.importFiles : l10n.smartScan;
+
+    return Tooltip(
+      message: tip,
+      child: TactileScale(
+        pressedScale: 0.93,
+        child: KosmoricGlass(
+          borderRadius: BorderRadius.circular(999),
+          padding: const EdgeInsets.all(4.5),
+          blurSigma: 12,
+          child: Material(
+            color: cs.primary,
+            shape: const CircleBorder(),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onTap,
+              child: SizedBox(
+                width: 54,
+                height: 54,
+                child: Icon(
+                  Platform.isLinux
+                      ? Icons.upload_file_outlined
+                      : Icons.camera_alt_rounded,
+                  size: 25,
+                  color: cs.onPrimary,
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
 
-  Widget _buildSidebarContent(
+  Widget _buildCollapsibleSidebar(
     BuildContext context,
     AppController ctrl,
     AppLocalizations l10n,
     ColorScheme cs,
   ) {
-    return ListView(
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
-      children: [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(8, 8, 8, 18),
-          child: Row(
+    _ensureSidebarKeys(1 + ctrl.folders.length);
+    int activeIdx = 0;
+    if (ctrl.activeFolderId != null) {
+      final fIdx =
+          ctrl.folders.indexWhere((f) => f.id == ctrl.activeFolderId);
+      if (fIdx >= 0) activeIdx = 1 + fIdx;
+    }
+
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    final expandForward = isRtl ? !_sidebarCollapsed : _sidebarCollapsed;
+    final toggleIcon = expandForward
+        ? Icons.chevron_right_rounded
+        : Icons.chevron_left_rounded;
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(end: _sidebarCollapsed ? 1.0 : 0.0),
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+      builder: (context, t, _) {
+        final width = lerpDouble(236.0, 72.0, t)!;
+        final radius = lerpDouble(18.0, 28.0, t)!;
+        final compact = t > 0.45;
+        final textOpacity = (1.0 - (t / 0.45)).clamp(0.0, 1.0);
+
+        return SizedBox(
+          width: width + 24,
+          child: Stack(
+            clipBehavior: Clip.none,
             children: [
-              ScankelLogo(size: 32),
-              SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  AppConstants.appName,
-                  style: TextStyle(
-                    fontSize: 17.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.3,
+              Positioned.fill(
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(10, 10, 14, 10),
+                  child: KosmoricGlass(
+                    borderRadius: BorderRadius.circular(radius),
+                    child: ListView(
+                      padding: EdgeInsets.symmetric(
+                        vertical: 12,
+                        horizontal: compact ? 8 : 10,
+                      ),
+                      children: [
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            compact ? 0 : 8,
+                            8,
+                            compact ? 0 : 14,
+                            18,
+                          ),
+                          child: compact
+                              ? const Center(child: ScankelLogo(size: 32))
+                              : Row(
+                                  children: [
+                                    const ScankelLogo(size: 32),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Opacity(
+                                        opacity: textOpacity,
+                                        child: const Text(
+                                          AppConstants.appName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 17.5,
+                                            fontWeight: FontWeight.w700,
+                                            letterSpacing: -0.3,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                        ),
+                        Stack(
+                          key: _sidebarStackKey,
+                          children: [
+                            LiquidSpringPill(
+                              stackKey: _sidebarStackKey,
+                              itemKeys: _sidebarItemKeys,
+                              selectedIndex: activeIdx,
+                              axis: Axis.vertical,
+                              borderRadius: BorderRadius.circular(14),
+                              layoutSignature:
+                                  '${_sidebarCollapsed}_${ctrl.folders.length}',
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _NavItem(
+                                  key: _sidebarItemKeys[0],
+                                  icon: Icons.description_outlined,
+                                  label: l10n.allDocuments,
+                                  selected: ctrl.activeFolderId == null,
+                                  useSharedPill: true,
+                                  compact: compact,
+                                  textOpacity: textOpacity,
+                                  showFloatingTooltip: _sidebarCollapsed,
+                                  onTap: () => ctrl.setActiveFolder(null),
+                                ),
+                                const SizedBox(height: 12),
+                                if (compact)
+                                  _NavItem(
+                                    icon: Icons.create_new_folder_outlined,
+                                    label: l10n.newFolder,
+                                    compact: true,
+                                    textOpacity: 0,
+                                    showFloatingTooltip: _sidebarCollapsed,
+                                    onTap: _createFolder,
+                                  )
+                                else
+                                  Opacity(
+                                    opacity: textOpacity,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 10, vertical: 4),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              l10n.folders.toUpperCase(),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600,
+                                                letterSpacing: 0.7,
+                                                color:
+                                                    cs.onSurface.withAlpha(135),
+                                              ),
+                                            ),
+                                          ),
+                                          InkWell(
+                                            borderRadius:
+                                                BorderRadius.circular(6),
+                                            onTap: _createFolder,
+                                            child: const Padding(
+                                              padding: EdgeInsets.all(2),
+                                              child: Icon(Icons.add, size: 18),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                for (int i = 0;
+                                    i < ctrl.folders.length;
+                                    i++) ...[
+                                  _NavItem(
+                                    key: _sidebarItemKeys[1 + i],
+                                    icon: Icons.folder_outlined,
+                                    label: ctrl.folders[i].name,
+                                    trailingCount: ctrl
+                                        .countInFolder(ctrl.folders[i].id),
+                                    selected: ctrl.activeFolderId ==
+                                        ctrl.folders[i].id,
+                                    useSharedPill: true,
+                                    compact: compact,
+                                    textOpacity: textOpacity,
+                                    showFloatingTooltip: _sidebarCollapsed,
+                                    onTap: () => ctrl
+                                        .setActiveFolder(ctrl.folders[i].id),
+                                    onLongPress: () =>
+                                        _showFolderActions(ctrl.folders[i]),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
+                        ),
+                        const Divider(height: 24),
+                        if (Platform.isAndroid)
+                          _NavItem(
+                            icon: Icons.camera_alt_outlined,
+                            label: l10n.manualCamera,
+                            compact: compact,
+                            textOpacity: textOpacity,
+                            showFloatingTooltip: _sidebarCollapsed,
+                            onTap: () => _handleScan(forceManualCamera: true),
+                          ),
+                        _NavItem(
+                          icon: Icons.badge_outlined,
+                          label: l10n.idCardMode,
+                          compact: compact,
+                          textOpacity: textOpacity,
+                          showFloatingTooltip: _sidebarCollapsed,
+                          onTap: () => Navigator.of(context).push(
+                            SmoothFadeSlideRoute(
+                              builder: (_) => const IdCardFlowScreen(),
+                            ),
+                          ),
+                        ),
+                        _NavItem(
+                          icon: Icons.picture_as_pdf_outlined,
+                          label: l10n.pdfTools,
+                          compact: compact,
+                          textOpacity: textOpacity,
+                          showFloatingTooltip: _sidebarCollapsed,
+                          onTap: () => Navigator.of(context).push(
+                            SmoothFadeSlideRoute(
+                              builder: (_) => const PdfToolsScreen(),
+                            ),
+                          ),
+                        ),
+                        _NavItem(
+                          icon: Icons.draw_outlined,
+                          label: l10n.signature,
+                          compact: compact,
+                          textOpacity: textOpacity,
+                          showFloatingTooltip: _sidebarCollapsed,
+                          onTap: () => Navigator.of(context).push(
+                            SmoothFadeSlideRoute(
+                              builder: (_) => const SignaturePadScreen(),
+                            ),
+                          ),
+                        ),
+                        _NavItem(
+                          icon: Icons.delete_outline,
+                          label: l10n.trash,
+                          trailingCount:
+                              ctrl.trashedCount > 0 ? ctrl.trashedCount : null,
+                          compact: compact,
+                          textOpacity: textOpacity,
+                          showFloatingTooltip: _sidebarCollapsed,
+                          onTap: () => Navigator.of(context).push(
+                            SmoothFadeSlideRoute(
+                              builder: (_) => const TrashScreen(),
+                            ),
+                          ),
+                        ),
+                        _NavItem(
+                          icon: Icons.settings_outlined,
+                          label: l10n.settings,
+                          compact: compact,
+                          textOpacity: textOpacity,
+                          showFloatingTooltip: _sidebarCollapsed,
+                          onTap: () => Navigator.of(context).push(
+                            SmoothFadeSlideRoute(
+                              builder: (_) => const SettingsScreen(),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              PositionedDirectional(
+                top: 25,
+                end: 1,
+                child: TactileScale(
+                  pressedScale: 0.90,
+                  child: KosmoricGlass(
+                    borderRadius: BorderRadius.circular(999),
+                    blurSigma: 12,
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: () => setState(
+                          () => _sidebarCollapsed = !_sidebarCollapsed,
+                        ),
+                        child: SizedBox(
+                          width: 26,
+                          height: 26,
+                          child: Icon(
+                            toggleIcon,
+                            size: 16,
+                            color: cs.onSurface,
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
             ],
           ),
-        ),
-        _NavItem(
-          icon: Icons.description_outlined,
-          label: l10n.allDocuments,
-          selected: ctrl.activeFolderId == null,
-          onTap: () => ctrl.setActiveFolder(null),
-        ),
-        const SizedBox(height: 12),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          child: Row(
-            children: [
-              Text(
-                l10n.folders.toUpperCase(),
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.7,
-                  color: cs.onSurface.withAlpha(135),
-                ),
-              ),
-              const Spacer(),
-              InkWell(
-                borderRadius: BorderRadius.circular(6),
-                onTap: _createFolder,
-                child: const Padding(
-                  padding: EdgeInsets.all(2),
-                  child: Icon(Icons.add, size: 18),
-                ),
-              ),
-            ],
-          ),
-        ),
-        ...ctrl.folders.map((folder) => _NavItem(
-              icon: Icons.folder_outlined,
-              label: folder.name,
-              trailingCount: ctrl.countInFolder(folder.id),
-              selected: ctrl.activeFolderId == folder.id,
-              onTap: () => ctrl.setActiveFolder(folder.id),
-              onLongPress: () => _showFolderActions(folder),
-            )),
-        const Divider(height: 24),
-        if (Platform.isAndroid)
-          _NavItem(
-            icon: Icons.camera_alt_outlined,
-            label: l10n.manualCamera,
-            onTap: () => _handleScan(forceManualCamera: true),
-          ),
-        _NavItem(
-          icon: Icons.badge_outlined,
-          label: l10n.idCardMode,
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const IdCardFlowScreen()),
-          ),
-        ),
-        _NavItem(
-          icon: Icons.picture_as_pdf_outlined,
-          label: l10n.pdfTools,
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const PdfToolsScreen()),
-          ),
-        ),
-        _NavItem(
-          icon: Icons.draw_outlined,
-          label: l10n.signature,
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const SignaturePadScreen()),
-          ),
-        ),
-        _NavItem(
-          icon: Icons.delete_outline,
-          label: l10n.trash,
-          trailingCount: ctrl.trashedCount > 0 ? ctrl.trashedCount : null,
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const TrashScreen()),
-          ),
-        ),
-        _NavItem(
-          icon: Icons.settings_outlined,
-          label: l10n.settings,
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const SettingsScreen()),
-          ),
-        ),
-      ],
+        );
+      },
     );
   }
 
@@ -1617,14 +1841,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
       body: Row(
         children: [
-          Container(
-            width: 236,
-            decoration: BoxDecoration(
-              color: cs.surface,
-              border: Border(right: BorderSide(color: cs.outline)),
-            ),
-            child: _buildSidebarContent(context, ctrl, l10n, cs),
-          ),
+          _buildCollapsibleSidebar(context, ctrl, l10n, cs),
           Expanded(
             child: Column(
               children: [
@@ -1742,6 +1959,192 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _buildAnimatedMobileTabs(
+    AppController ctrl,
+    AppLocalizations l10n,
+    ColorScheme cs,
+  ) {
+    final tabs = <Widget>[
+      _buildMobileHomeTab(ctrl, l10n, cs),
+      _buildMobileFilesTab(ctrl, l10n, cs),
+      ToolsHubScreen(
+        onSmartScan: () => _handleScan(),
+        onManualCamera: () => _handleScan(forceManualCamera: true),
+        onImportImages: _handleImportImages,
+        onImportPdf: _handleImportPdf,
+        onImportFiles: _handleImportAny,
+        onExtractText: _handleQuickExtractText,
+      ),
+      const SettingsScreen(),
+    ];
+
+    return Stack(
+      fit: StackFit.expand,
+      children: List<Widget>.generate(tabs.length, (i) {
+        final active = _tabIndex == i;
+        return IgnorePointer(
+          ignoring: !active,
+          child: TickerMode(
+            enabled: active,
+            child: AnimatedOpacity(
+              opacity: active ? 1.0 : 0.0,
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+              child: AnimatedScale(
+                scale: active ? 1.0 : 0.988,
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                child: tabs[i],
+              ),
+            ),
+          ),
+        );
+      }),
+    );
+  }
+
+  Widget _buildMobileFloatingDock(
+    AppLocalizations l10n,
+    ColorScheme cs,
+  ) {
+    final inactiveColor = cs.onSurface.withValues(alpha: 0.58);
+    final activeColor = cs.onSurface;
+
+    final items = <(Widget, String)>[
+      (
+        Icon(
+          _tabIndex == 0 ? Icons.home_rounded : Icons.home_outlined,
+          size: 22,
+          color: _tabIndex == 0 ? activeColor : inactiveColor,
+        ),
+        l10n.tabHome,
+      ),
+      (
+        Icon(
+          _tabIndex == 1
+              ? Icons.description_rounded
+              : Icons.description_outlined,
+          size: 22,
+          color: _tabIndex == 1 ? activeColor : inactiveColor,
+        ),
+        l10n.tabFiles,
+      ),
+      (
+        ToolIcon(
+          kind: ToolIconKind.allTools,
+          size: 21,
+          colorOverride: _tabIndex == 2 ? activeColor : inactiveColor,
+        ),
+        l10n.tabTools,
+      ),
+      (
+        Icon(
+          _tabIndex == 3 ? Icons.settings_rounded : Icons.settings_outlined,
+          size: 22,
+          color: _tabIndex == 3 ? activeColor : inactiveColor,
+        ),
+        l10n.settings,
+      ),
+    ];
+
+    return SafeArea(
+      top: false,
+      child: KosmoricGlass(
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        borderRadius: BorderRadius.circular(999),
+        blurSigma: 14,
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        child: SizedBox(
+          height: 48,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // Guarantee zero overflow even on narrow 320px displays.
+              final maxLabelWidth =
+                  (constraints.maxWidth - 138 - 58).clamp(46.0, 118.0);
+
+              return Stack(
+                key: _mobileNavStackKey,
+                alignment: Alignment.center,
+                children: [
+                  LiquidSpringPill(
+                    stackKey: _mobileNavStackKey,
+                    itemKeys: _mobileNavItemKeys,
+                    selectedIndex: _tabIndex,
+                    axis: Axis.horizontal,
+                    borderRadius: BorderRadius.circular(999),
+                    pillInset: const EdgeInsets.symmetric(vertical: 1),
+                  ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: List<Widget>.generate(items.length, (i) {
+                      final selected = _tabIndex == i;
+                      final (iconWidget, label) = items[i];
+                      return TactileScale(
+                        key: _mobileNavItemKeys[i],
+                        pressedScale: 0.94,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            FocusScope.of(context).unfocus();
+                            if (_tabIndex != i) {
+                              HapticFeedback.selectionClick();
+                              setState(() => _tabIndex = i);
+                            }
+                          },
+                          child: AnimatedSize(
+                            duration: const Duration(milliseconds: 220),
+                            curve: Curves.easeOutCubic,
+                            alignment: Alignment.center,
+                            child: Container(
+                              height: 46,
+                              padding: EdgeInsets.symmetric(
+                                horizontal: selected ? 14 : 12,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  iconWidget,
+                                  if (selected) ...[
+                                    const SizedBox(width: 6),
+                                    ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        maxWidth: maxLabelWidth,
+                                      ),
+                                      child: AnimatedOpacity(
+                                        opacity: selected ? 1.0 : 0.0,
+                                        duration:
+                                            const Duration(milliseconds: 170),
+                                        child: Text(
+                                          label,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                            letterSpacing: -0.1,
+                                            color: activeColor,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -1752,96 +2155,15 @@ class _HomeScreenState extends State<HomeScreen> {
     final Widget content = isWide
         ? _buildDesktopScaffold(ctrl, l10n, cs)
         : Scaffold(
-            body: IndexedStack(
-              index: _tabIndex,
-              children: [
-                _buildMobileHomeTab(ctrl, l10n, cs),
-                _buildMobileFilesTab(ctrl, l10n, cs),
-                ToolsHubScreen(
-                  onSmartScan: () => _handleScan(),
-                  onManualCamera: () => _handleScan(forceManualCamera: true),
-                  onImportImages: _handleImportImages,
-                  onImportPdf: _handleImportPdf,
-                  onImportFiles: _handleImportAny,
-                  onExtractText: _handleQuickExtractText,
-                ),
-                const SettingsScreen(),
-              ],
-            ),
+            extendBody: !_inSelectionMode,
+            body: _buildAnimatedMobileTabs(ctrl, l10n, cs),
             floatingActionButton: (_tabIndex == 0 || _tabIndex == 1) &&
                     !_inSelectionMode
                 ? _buildCircularCameraFab(l10n)
                 : null,
             bottomNavigationBar: _inSelectionMode
                 ? null
-                : Container(
-                    decoration: BoxDecoration(
-                      color: cs.surface,
-                      border: Border(top: BorderSide(color: cs.outline)),
-                    ),
-                    child: NavigationBarTheme(
-                      data: NavigationBarThemeData(
-                        height: 60,
-                        backgroundColor: cs.surface,
-                        indicatorColor: Colors.transparent,
-                        labelTextStyle: WidgetStateProperty.resolveWith((states) {
-                          final sel = states.contains(WidgetState.selected);
-                          return TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: sel ? FontWeight.w600 : FontWeight.w500,
-                            color: sel
-                                ? cs.primary
-                                : cs.onSurface.withAlpha(155),
-                          );
-                        }),
-                        iconTheme: WidgetStateProperty.resolveWith((states) {
-                          final sel = states.contains(WidgetState.selected);
-                          return IconThemeData(
-                            size: 24,
-                            color: sel
-                                ? cs.primary
-                                : cs.onSurface.withAlpha(165),
-                          );
-                        }),
-                      ),
-                      child: NavigationBar(
-                        selectedIndex: _tabIndex,
-                        onDestinationSelected: (i) {
-                          FocusScope.of(context).unfocus();
-                          setState(() => _tabIndex = i);
-                        },
-                        destinations: [
-                          NavigationDestination(
-                            icon: const Icon(Icons.home_outlined),
-                            selectedIcon: const Icon(Icons.home_rounded),
-                            label: l10n.tabHome,
-                          ),
-                          NavigationDestination(
-                            icon: const Icon(Icons.description_outlined),
-                            selectedIcon: const Icon(Icons.description_rounded),
-                            label: l10n.tabFiles,
-                          ),
-                          NavigationDestination(
-                            icon: ToolIcon(
-                              kind: ToolIconKind.allTools,
-                              size: 22,
-                              colorOverride: cs.onSurface.withAlpha(175),
-                            ),
-                            selectedIcon: const ToolIcon(
-                              kind: ToolIconKind.allTools,
-                              size: 22,
-                            ),
-                            label: l10n.tabTools,
-                          ),
-                          NavigationDestination(
-                            icon: const Icon(Icons.settings_outlined),
-                            selectedIcon: const Icon(Icons.settings_rounded),
-                            label: l10n.settings,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+                : _buildMobileFloatingDock(l10n, cs),
           );
 
     return DropTarget(
@@ -1897,21 +2219,20 @@ class _HomeScreenState extends State<HomeScreen> {
             Positioned.fill(
               child: Container(
                 color: Colors.black54,
-                child: Center(
-                  child: Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(22),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const CircularProgressIndicator(),
-                          const SizedBox(height: 12),
-                          Text(ctrl.busyMessage ?? 'Processing…'),
-                        ],
-                      ),
-                    ),
+              child: Center(
+                child: KosmoricGlass(
+                  borderRadius: BorderRadius.circular(22),
+                  padding: const EdgeInsets.all(22),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const CircularProgressIndicator(),
+                      const SizedBox(height: 12),
+                      Text(ctrl.busyMessage ?? 'Processing…'),
+                    ],
                   ),
                 ),
+              ),
               ),
             ),
         ],
@@ -2030,33 +2351,35 @@ class _FilesActionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Material(
-      color: cs.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
+    return TactileScale(
+      child: Material(
+        color: cs.surfaceContainerLow,
         borderRadius: BorderRadius.circular(14),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: cs.outline, width: 0.9),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              icon,
-              const SizedBox(height: 6),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w500,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: cs.outline, width: 0.9),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                icon,
+                const SizedBox(height: 6),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -2064,81 +2387,192 @@ class _FilesActionTile extends StatelessWidget {
   }
 }
 
-class _NavItem extends StatelessWidget {
+class _NavItem extends StatefulWidget {
   final IconData icon;
   final String label;
   final bool selected;
+  final bool useSharedPill;
+  final bool compact;
+  final double textOpacity;
+  final bool showFloatingTooltip;
   final int? trailingCount;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
 
   const _NavItem({
+    super.key,
     required this.icon,
     required this.label,
     this.selected = false,
+    this.useSharedPill = false,
+    this.compact = false,
+    this.textOpacity = 1.0,
+    this.showFloatingTooltip = false,
     this.trailingCount,
     required this.onTap,
     this.onLongPress,
   });
 
   @override
+  State<_NavItem> createState() => _NavItemState();
+}
+
+class _NavItemState extends State<_NavItem> {
+  final LayerLink _layerLink = LayerLink();
+  final OverlayPortalController _tooltipCtrl = OverlayPortalController();
+  bool _hovered = false;
+
+  void _setHover(bool value) {
+    if (_hovered == value) return;
+    setState(() => _hovered = value);
+    if (value && widget.showFloatingTooltip) {
+      _tooltipCtrl.show();
+    } else if (_tooltipCtrl.isShowing) {
+      _tooltipCtrl.hide();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _NavItem oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.showFloatingTooltip && _tooltipCtrl.isShowing) {
+      _tooltipCtrl.hide();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
     final inactiveColor =
         isDark ? AppTheme.darkTextSecondary : AppTheme.lightTextSecondary;
+
+    final showOwnSelection = widget.selected && !widget.useSharedPill;
+    final hoverBg = (_hovered && !widget.selected)
+        ? cs.onSurface.withValues(alpha: isDark ? 0.07 : 0.055)
+        : Colors.transparent;
+
+    final tooltipText = (widget.trailingCount != null &&
+            widget.trailingCount! > 0)
+        ? '${widget.label} (${widget.trailingCount})'
+        : widget.label;
+
     return Padding(
-      padding: const EdgeInsets.only(bottom: 2),
-      child: Material(
-        color: selected
-            ? cs.primary.withAlpha(isDark ? 32 : 18)
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: onTap,
-          onLongPress: onLongPress,
-          child: Container(
-            decoration: selected
-                ? BoxDecoration(
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: cs.primary.withAlpha(isDark ? 110 : 80),
-                      width: 1,
+      padding: const EdgeInsets.only(bottom: 3),
+      child: CompositedTransformTarget(
+        link: _layerLink,
+        child: OverlayPortal(
+          controller: _tooltipCtrl,
+          overlayChildBuilder: (overlayCtx) {
+            return Positioned(
+              left: 0,
+              top: 0,
+              child: CompositedTransformFollower(
+                link: _layerLink,
+                showWhenUnlinked: false,
+                targetAnchor:
+                    isRtl ? Alignment.centerLeft : Alignment.centerRight,
+                followerAnchor:
+                    isRtl ? Alignment.centerRight : Alignment.centerLeft,
+                offset: Offset(isRtl ? -12 : 12, 0),
+                child: IgnorePointer(
+                  child: KosmoricGlass(
+                    borderRadius: BorderRadius.circular(11),
+                    blurSigma: 14,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 6,
                     ),
-                  )
-                : null,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Row(
-              children: [
-                Icon(
-                  icon,
-                  size: 19,
-                  color: selected ? cs.onSurface : inactiveColor,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      color: selected ? cs.onSurface : inactiveColor,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                    child: Text(
+                      tooltipText,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: cs.onSurface,
+                      ),
                     ),
                   ),
                 ),
-                if (trailingCount != null && trailingCount! > 0)
-                  Text(
-                    '$trailingCount',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: selected ? cs.primary : inactiveColor,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                    ),
+              ),
+            );
+          },
+          child: MouseRegion(
+            onEnter: (_) => _setHover(true),
+            onExit: (_) => _setHover(false),
+            child: Material(
+              color: showOwnSelection
+                  ? cs.primary.withAlpha(isDark ? 32 : 18)
+                  : hoverBg,
+              borderRadius: BorderRadius.circular(14),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: widget.onTap,
+                onLongPress: widget.onLongPress,
+                child: Container(
+                  height: 40,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: widget.compact ? 0 : 12,
                   ),
-              ],
+                  child: widget.compact
+                      ? Center(
+                          child: Icon(
+                            widget.icon,
+                            size: 20,
+                            color:
+                                widget.selected ? cs.onSurface : inactiveColor,
+                          ),
+                        )
+                      : Row(
+                          children: [
+                            Icon(
+                              widget.icon,
+                              size: 19,
+                              color: widget.selected
+                                  ? cs.onSurface
+                                  : inactiveColor,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Opacity(
+                                opacity: widget.textOpacity,
+                                child: Text(
+                                  widget.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    color: widget.selected
+                                        ? cs.onSurface
+                                        : inactiveColor,
+                                    fontWeight: widget.selected
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (widget.trailingCount != null &&
+                                widget.trailingCount! > 0)
+                              Opacity(
+                                opacity: widget.textOpacity,
+                                child: Text(
+                                  '${widget.trailingCount}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: widget.selected
+                                        ? cs.primary
+                                        : inactiveColor,
+                                    fontWeight: widget.selected
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                ),
+              ),
             ),
           ),
         ),

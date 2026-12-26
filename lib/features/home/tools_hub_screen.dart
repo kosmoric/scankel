@@ -1,6 +1,6 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
 import '../../core/capture/smart_scanner_service.dart';
@@ -9,6 +9,7 @@ import '../../core/models/document_model.dart';
 import '../../core/models/filter_params.dart';
 import '../../core/pdf/pdf_generator.dart';
 import '../../core/state/app_controller.dart';
+import '../../ui/widgets/glass_surface.dart';
 import '../../ui/widgets/tool_icon.dart';
 import '../capture/capture_review_screen.dart';
 import '../capture/id_card_flow_screen.dart';
@@ -60,6 +61,8 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
   final ScrollController _scrollCtrl = ScrollController();
   final TextEditingController _searchCtrl = TextEditingController();
   final List<GlobalKey> _sectionKeys = List.generate(5, (_) => GlobalKey());
+  final GlobalKey _tabStackKey = GlobalKey();
+  final List<GlobalKey> _tabItemKeys = List.generate(5, (_) => GlobalKey());
 
   int _activeTab = 0;
   bool _searching = false;
@@ -135,7 +138,7 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
     );
     if (!mounted) return;
     Navigator.of(context).push(
-      MaterialPageRoute(
+      SmoothFadeSlideRoute(
         builder: (_) => DocumentDetailScreen(documentId: doc.id),
       ),
     );
@@ -151,7 +154,7 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
       if (!mounted) return;
       if (outcome is SmartScanSuccess) {
         final reviewed = await Navigator.of(context).push<CaptureReviewResult>(
-          MaterialPageRoute(
+          SmoothFadeSlideRoute<CaptureReviewResult>(
             builder: (_) => CaptureReviewScreen(
               pages: outcome.pages,
               initialQuads: List<QuadPoints>.filled(
@@ -171,7 +174,7 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
         );
         if (!mounted) return;
         Navigator.of(context).push(
-          MaterialPageRoute(
+          SmoothFadeSlideRoute(
             builder: (_) => DocumentDetailScreen(documentId: doc.id),
           ),
         );
@@ -187,25 +190,29 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
     final ctrl = context.read<AppController>();
     final choice = await showModalBottomSheet<String>(
       context: context,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (ctrl.documents.isNotEmpty)
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => KosmoricGlass(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (ctrl.documents.isNotEmpty)
+                  ListTile(
+                    leading: Icon(Icons.draw_outlined,
+                        color: Theme.of(context).colorScheme.primary),
+                    title: Text(l10n.signDocument),
+                    onTap: () => Navigator.of(ctx).pop('doc'),
+                  ),
                 ListTile(
-                  leading: Icon(Icons.draw_outlined,
-                      color: Theme.of(context).colorScheme.primary),
-                  title: Text(l10n.signDocument),
-                  onTap: () => Navigator.of(ctx).pop('doc'),
+                  leading: const Icon(Icons.edit_outlined),
+                  title: Text(l10n.savedSignatures),
+                  onTap: () => Navigator.of(ctx).pop('manage'),
                 ),
-              ListTile(
-                leading: const Icon(Icons.edit_outlined),
-                title: Text(l10n.savedSignatures),
-                onTap: () => Navigator.of(ctx).pop('manage'),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -213,7 +220,7 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
     if (choice == null || !mounted) return;
     if (choice == 'manage') {
       Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => const SignaturePadScreen()),
+        SmoothFadeSlideRoute(builder: (_) => const SignaturePadScreen()),
       );
       return;
     }
@@ -223,7 +230,7 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
     final origBytes = await ctrl.repository.readOriginalBytes(page);
     if (!mounted) return;
     final updated = await Navigator.of(context).push<PageAnnotations>(
-      MaterialPageRoute(
+      SmoothFadeSlideRoute<PageAnnotations>(
         builder: (_) => AnnotateScreen(
           originalBytes: origBytes,
           cropQuad: page.cropQuad,
@@ -249,7 +256,7 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
     );
     if (src == null || src.isEmpty || !mounted) return;
     Navigator.of(context).push(
-      MaterialPageRoute(
+      SmoothFadeSlideRoute(
         builder: (_) => ConvertExportScreen(kind: kind, source: src),
       ),
     );
@@ -268,7 +275,7 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
     if (src == null || !mounted) return;
     if (kind != PdfQuickActionKind.lockPdf && src.isEmpty) return;
     Navigator.of(context).push(
-      MaterialPageRoute(
+      SmoothFadeSlideRoute(
         builder: (_) => PdfQuickActionScreen(kind: kind, source: src),
       ),
     );
@@ -278,7 +285,7 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
     final doc = await ToolSourcePicker.pickLibraryDocument(context);
     if (doc == null || !mounted) return;
     Navigator.of(context).push(
-      MaterialPageRoute(
+      SmoothFadeSlideRoute(
         builder: (_) => DocumentDetailScreen(
           documentId: doc.id,
           initialManageGrid: true,
@@ -331,7 +338,7 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
             kind: ToolIconKind.idCard,
             label: l10n.idCardMode,
             onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const IdCardFlowScreen()),
+              SmoothFadeSlideRoute(builder: (_) => const IdCardFlowScreen()),
             ),
           ),
           _ToolItem(
@@ -349,7 +356,7 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
               );
               if (img == null || !mounted) return;
               Navigator.of(context).push(
-                MaterialPageRoute(
+                SmoothFadeSlideRoute(
                   builder: (_) => IdPhotoMakerScreen(
                     initialBytes: img.bytes,
                     initialTitle: img.title,
@@ -368,7 +375,7 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
               );
               if (img == null || !mounted) return;
               Navigator.of(context).push(
-                MaterialPageRoute(
+                SmoothFadeSlideRoute(
                   builder: (_) => BookSplitScreen(
                     imageBytes: img.bytes,
                     title: img.title,
@@ -397,7 +404,7 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
               );
               if (img == null || !mounted) return;
               Navigator.of(context).push(
-                MaterialPageRoute(
+                SmoothFadeSlideRoute(
                   builder: (_) => TimestampToolScreen(
                     imageBytes: img.bytes,
                     title: img.title,
@@ -489,7 +496,7 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
               );
               if (img == null || !mounted) return;
               Navigator.of(context).push(
-                MaterialPageRoute(
+                SmoothFadeSlideRoute(
                   builder: (_) => WatermarkStampScreen(
                     imageBytes: img.bytes,
                     title: img.title,
@@ -508,7 +515,7 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
               );
               if (img == null || !mounted) return;
               Navigator.of(context).push(
-                MaterialPageRoute(
+                SmoothFadeSlideRoute(
                   builder: (_) => SmartEraseScreen(
                     imageBytes: img.bytes,
                     title: img.title,
@@ -528,7 +535,7 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
               );
               if (img == null || !mounted) return;
               Navigator.of(context).push(
-                MaterialPageRoute(
+                SmoothFadeSlideRoute(
                   builder: (_) => SmartEraseScreen(
                     imageBytes: img.bytes,
                     title: img.title,
@@ -548,7 +555,7 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
               );
               if (img == null || !mounted) return;
               Navigator.of(context).push(
-                MaterialPageRoute(
+                SmoothFadeSlideRoute(
                   builder: (_) => RestorePhotoScreen(
                     imageBytes: img.bytes,
                     title: img.title,
@@ -561,7 +568,7 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
             kind: ToolIconKind.mergeFiles,
             label: l10n.mergeFiles,
             onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const PdfToolsScreen()),
+              SmoothFadeSlideRoute(builder: (_) => const PdfToolsScreen()),
             ),
           ),
           _ToolItem(
@@ -609,7 +616,7 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
               );
               if (img == null || !mounted) return;
               Navigator.of(context).push(
-                MaterialPageRoute(
+                SmoothFadeSlideRoute(
                   builder: (_) => CountObjectsScreen(
                     imageBytes: img.bytes,
                     title: img.title,
@@ -627,7 +634,7 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
             kind: ToolIconKind.scanCode,
             label: l10n.scanCode,
             onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const QrScannerScreen()),
+              SmoothFadeSlideRoute(builder: (_) => const QrScannerScreen()),
             ),
           ),
         ],
@@ -697,60 +704,78 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
       ),
       body: Column(
         children: [
-          // Sticky horizontal category tab bar matching the reference screenshot
+          // Sticky horizontal category tab bar with gliding subtle smoked-glass pill
           if (q.isEmpty)
-            Container(
-              height: 44,
-              decoration: BoxDecoration(
-                color: Theme.of(context).scaffoldBackgroundColor,
-                border: Border(bottom: BorderSide(color: cs.outline, width: 0.7)),
-              ),
-              child: ListView.builder(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                itemCount: sections.length,
-                itemBuilder: (_, idx) {
-                  final active = _activeTab == idx;
-                  return InkWell(
-                    onTap: () => _jumpToTab(idx),
-                    borderRadius: BorderRadius.circular(10),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          Text(
-                            sections[idx].tabLabel,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight:
-                                  active ? FontWeight.w600 : FontWeight.w500,
-                              color: active
-                                  ? cs.primary
-                                  : cs.onSurface.withAlpha(155),
-                            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: KosmoricGlass(
+                  borderRadius: BorderRadius.circular(999),
+                  padding: const EdgeInsets.all(4),
+                  blurSigma: 12,
+                  showShadow: false,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Stack(
+                      key: _tabStackKey,
+                      alignment: Alignment.center,
+                      children: [
+                        LiquidSpringPill(
+                          stackKey: _tabStackKey,
+                          itemKeys: _tabItemKeys,
+                          selectedIndex: _activeTab,
+                          axis: Axis.horizontal,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: List<Widget>.generate(
+                            sections.length,
+                            (idx) {
+                              final active = _activeTab == idx;
+                              return TactileScale(
+                                key: _tabItemKeys[idx],
+                                pressedScale: 0.95,
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () {
+                                    HapticFeedback.selectionClick();
+                                    _jumpToTab(idx);
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 15,
+                                      vertical: 8,
+                                    ),
+                                    child: Text(
+                                      sections[idx].tabLabel,
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: active
+                                            ? FontWeight.w600
+                                            : FontWeight.w500,
+                                        color: active
+                                            ? cs.onSurface
+                                            : cs.onSurface.withAlpha(155),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
                           ),
-                          const SizedBox(height: 8),
-                          AnimatedContainer(
-                            duration: const Duration(milliseconds: 180),
-                            width: active ? 22 : 0,
-                            height: 3,
-                            decoration: BoxDecoration(
-                              color: cs.primary,
-                              borderRadius: BorderRadius.circular(2),
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                  );
-                },
+                  ),
+                ),
               ),
             ),
           Expanded(
             child: ListView.builder(
               controller: _scrollCtrl,
-              padding: const EdgeInsets.fromLTRB(14, 16, 14, 96),
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 118),
               itemCount: visibleSections.length,
               itemBuilder: (_, sIdx) {
                 final section = visibleSections[sIdx];
@@ -784,31 +809,33 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
                         itemCount: section.items.length,
                         itemBuilder: (_, iIdx) {
                           final item = section.items[iIdx];
-                          return InkWell(
-                            borderRadius: BorderRadius.circular(12),
-                            onTap: item.onTap,
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.start,
-                              children: [
-                                ToolIconCircle(
-                                  kind: item.kind,
-                                  circleSize: 44,
-                                  iconSize: 22,
-                                ),
-                                const SizedBox(height: 5),
-                                Text(
-                                  item.label,
-                                  maxLines: 2,
-                                  textAlign: TextAlign.center,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 10.8,
-                                    fontWeight: FontWeight.w500,
-                                    height: 1.15,
-                                    color: cs.onSurface.withAlpha(235),
+                          return TactileScale(
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: item.onTap,
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.start,
+                                children: [
+                                  ToolIconCircle(
+                                    kind: item.kind,
+                                    circleSize: 44,
+                                    iconSize: 22,
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(height: 5),
+                                  Text(
+                                    item.label,
+                                    maxLines: 2,
+                                    textAlign: TextAlign.center,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 10.8,
+                                      fontWeight: FontWeight.w500,
+                                      height: 1.15,
+                                      color: cs.onSurface.withAlpha(235),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           );
                         },

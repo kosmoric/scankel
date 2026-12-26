@@ -8,6 +8,7 @@ import '../../core/l10n/app_localizations.dart';
 import '../../core/models/document_model.dart';
 import '../../core/models/filter_params.dart';
 import '../../core/ocr/ocr_service.dart';
+import '../../ui/widgets/glass_surface.dart';
 import '../editor/crop_screen.dart';
 
 /// Result returned when the user approves captured page(s) in [CaptureReviewScreen].
@@ -391,36 +392,43 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
               },
             ),
           Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: GestureDetector(
-              onTapDown: (_) => setState(() => _comparingOriginal = true),
-              onTapUp: (_) => setState(() => _comparingOriginal = false),
-              onTapCancel: () => setState(() => _comparingOriginal = false),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: _comparingOriginal ? Colors.white : const Color(0xFF1F1F23),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: const Color(0xFF34343A)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.compare_outlined,
-                      size: 16,
-                      color: _comparingOriginal ? Colors.black : Colors.white,
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      l10n.compareLabel,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: _comparingOriginal ? Colors.black : Colors.white,
+            padding: const EdgeInsetsDirectional.only(end: 12),
+            child: TactileScale(
+              pressedScale: 0.94,
+              child: GestureDetector(
+                onTapDown: (_) => setState(() => _comparingOriginal = true),
+                onTapUp: (_) => setState(() => _comparingOriginal = false),
+                onTapCancel: () => setState(() => _comparingOriginal = false),
+                child: KosmoricGlass(
+                  forceDark: true,
+                  borderRadius: BorderRadius.circular(999),
+                  showShadow: false,
+                  fillColorOverride: _comparingOriginal ? Colors.white : null,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6.5,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.compare_outlined,
+                        size: 16,
+                        color:
+                            _comparingOriginal ? Colors.black : Colors.white,
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 5),
+                      Text(
+                        l10n.compareLabel,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color:
+                              _comparingOriginal ? Colors.black : Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -539,13 +547,12 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
                     if (_comparingOriginal)
                       Positioned(
                         top: 10,
-                        child: Container(
+                        child: KosmoricGlass(
+                          forceDark: true,
+                          borderRadius: BorderRadius.circular(999),
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 5),
-                          decoration: BoxDecoration(
-                            color: Colors.black87,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: Colors.white30),
+                            horizontal: 13,
+                            vertical: 5.5,
                           ),
                           child: Text(
                             l10n.original,
@@ -560,13 +567,12 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
                     if (_ocrBusy)
                       Positioned(
                         bottom: 12,
-                        child: Container(
+                        child: KosmoricGlass(
+                          forceDark: true,
+                          borderRadius: BorderRadius.circular(999),
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 7),
-                          decoration: BoxDecoration(
-                            color: const Color(0xE6141416),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: const Color(0xFF34343A)),
+                            horizontal: 14,
+                            vertical: 7.5,
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -598,17 +604,14 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
             ),
           ),
 
-          // Multi-page switcher for batch scans
+          // Multi-page smoked-glass switcher for batch scans
           if (_originals.length > 1)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1A1A1D),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: const Color(0xFF2C2C30)),
-                ),
+              child: KosmoricGlass(
+                forceDark: true,
+                borderRadius: BorderRadius.circular(999),
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -627,7 +630,8 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
                     ),
                     IconButton(
                       visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.chevron_right, color: Colors.white),
+                      icon:
+                          const Icon(Icons.chevron_right, color: Colors.white),
                       onPressed: _index < _originals.length - 1
                           ? () => _goPage(_index + 1)
                           : null,
@@ -649,63 +653,70 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
                 final f = _filterOrder[i];
                 final active = fp.filter == f;
                 final thumbBytes = thumbs?[f];
-                return GestureDetector(
-                  onTap: () => _selectFilter(f),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 56,
-                        height: 58,
-                        clipBehavior: Clip.antiAlias,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF1C1C1F),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: active ? Colors.white : const Color(0xFF2E2E33),
-                            width: active ? 2.2 : 1,
+                return TactileScale(
+                  pressedScale: 0.94,
+                  child: GestureDetector(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      _selectFilter(f);
+                    },
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 56,
+                          height: 58,
+                          clipBehavior: Clip.antiAlias,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF1C1C1F),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: active
+                                  ? Colors.white
+                                  : const Color(0xFF2E2E33),
+                              width: active ? 2.2 : 1,
+                            ),
                           ),
-                        ),
-                        child: thumbBytes != null
-                            ? Image.memory(thumbBytes, fit: BoxFit.cover)
-                            : const Center(
-                                child: SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 1.5,
-                                    color: Colors.white54,
+                          child: thumbBytes != null
+                              ? Image.memory(thumbBytes, fit: BoxFit.cover)
+                              : const Center(
+                                  child: SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 1.5,
+                                      color: Colors.white54,
+                                    ),
                                   ),
                                 ),
-                              ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        _filterLabel(f, l10n),
-                        maxLines: 1,
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: active ? FontWeight.w700 : FontWeight.w400,
-                          color: active ? Colors.white : Colors.white60,
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 4),
+                        Text(
+                          _filterLabel(f, l10n),
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight:
+                                active ? FontWeight.w700 : FontWeight.w400,
+                            color: active ? Colors.white : Colors.white60,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 );
               },
             ),
           ),
 
-          // Bottom action bar: Retake · Rotate · Crop · OCR · ✓ Done
-          SafeArea(
-            top: false,
-            child: Container(
-              margin: const EdgeInsets.only(top: 6),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-              decoration: const BoxDecoration(
-                color: Color(0xFF121214),
-                border: Border(top: BorderSide(color: Color(0xFF27272A))),
-              ),
+          // Smoked-glass bottom action bar: Retake · Rotate · Crop · OCR · ✓ Done
+          KosmoricGlass(
+            forceDark: true,
+            margin: const EdgeInsets.only(top: 6),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            child: SafeArea(
+              top: false,
               child: Row(
                 children: [
                   _BarAction(
@@ -730,25 +741,28 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
                   ),
                   const SizedBox(width: 6),
                   Expanded(
-                    child: SizedBox(
-                      height: 44,
-                      child: FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          foregroundColor: Colors.black,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                    child: TactileScale(
+                      pressedScale: 0.95,
+                      child: SizedBox(
+                        height: 44,
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: Colors.black,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            padding: EdgeInsets.zero,
                           ),
-                          padding: EdgeInsets.zero,
-                        ),
-                        onPressed: () => Navigator.of(context).pop(
-                          CaptureReviewResult(
-                            originalPages: _originals,
-                            quads: _quads,
-                            filters: _filters,
+                          onPressed: () => Navigator.of(context).pop(
+                            CaptureReviewResult(
+                              originalPages: _originals,
+                              quads: _quads,
+                              filters: _filters,
+                            ),
                           ),
+                          child: const Icon(Icons.check_rounded, size: 26),
                         ),
-                        child: const Icon(Icons.check_rounded, size: 26),
                       ),
                     ),
                   ),
@@ -776,26 +790,33 @@ class _BarAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Expanded(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 21, color: onTap == null ? Colors.white38 : Colors.white),
-              const SizedBox(height: 3),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  color: onTap == null ? Colors.white38 : Colors.white70,
+      child: TactileScale(
+        enabled: onTap != null,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  icon,
+                  size: 21,
+                  color: onTap == null ? Colors.white38 : Colors.white,
                 ),
-              ),
-            ],
+                const SizedBox(height: 3),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    color: onTap == null ? Colors.white38 : Colors.white70,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

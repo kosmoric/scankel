@@ -1,15 +1,15 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../core/capture/media_picker.dart';
 import '../../core/imaging/edge_detector.dart';
 import '../../core/imaging/native_fast_image.dart';
 import '../../core/l10n/app_localizations.dart';
 import '../../core/models/document_model.dart';
 import '../../core/models/filter_params.dart';
-import '../../ui/theme/app_theme.dart';
+import '../../ui/widgets/glass_surface.dart';
 import 'capture_review_screen.dart';
 
 /// Live camera scanner supporting:
@@ -58,6 +58,8 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
   bool _autoCapture = false;
   bool _batchMode = false;
   final List<Uint8List> _batch = [];
+  final GlobalKey _modeStackKey = GlobalKey();
+  final List<GlobalKey> _modeItemKeys = [GlobalKey(), GlobalKey()];
   final List<QuadPoints> _batchQuads = [];
 
   // Tap-to-focus indicator state
@@ -655,15 +657,12 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
                                   top: 12,
                                   left: 14,
                                   right: 14,
-                                  child: Container(
+                                  child: KosmoricGlass(
+                                    forceDark: true,
+                                    borderRadius: BorderRadius.circular(16),
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 12, vertical: 8),
-                                    decoration: BoxDecoration(
-                                      color: AppTheme.darkPanel.withAlpha(230),
-                                      borderRadius: BorderRadius.circular(14),
-                                      border: Border.all(
-                                        color: Colors.white.withAlpha(110),
-                                      ),
+                                      horizontal: 14,
+                                      vertical: 9,
                                     ),
                                     child: Text(
                                       widget.noticeMessage!,
@@ -675,25 +674,27 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
                                     ),
                                   ),
                                 ),
-                              if (widget.promptLabel != null && widget.noticeMessage == null)
+                              if (widget.promptLabel != null &&
+                                  widget.noticeMessage == null)
                                 Positioned(
                                   top: 14,
                                   left: 0,
                                   right: 0,
                                   child: Center(
-                                    child: Container(
+                                    child: KosmoricGlass(
+                                      forceDark: true,
+                                      borderRadius: BorderRadius.circular(999),
                                       padding: const EdgeInsets.symmetric(
-                                          horizontal: 14, vertical: 6),
-                                      decoration: BoxDecoration(
-                                        color: Colors.black.withAlpha(185),
-                                        borderRadius: BorderRadius.circular(20),
-                                        border: Border.all(
-                                            color: Colors.white.withAlpha(60)),
+                                        horizontal: 16,
+                                        vertical: 7,
                                       ),
                                       child: Text(
                                         widget.promptLabel!,
                                         style: const TextStyle(
-                                            color: Colors.white, fontSize: 13),
+                                          color: Colors.white,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w500,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -757,48 +758,64 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
                     ),
                     const SizedBox(height: 12),
                   ],
-                  // Floating Single | Batch pill switcher
+                  // Floating Single | Batch smoked-glass capsule with gliding active pill
                   if (!widget.singleShot) ...[
-                    Container(
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF1A1A1D),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: const Color(0xFF2E2E33)),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
+                    KosmoricGlass(
+                      forceDark: true,
+                      borderRadius: BorderRadius.circular(999),
+                      padding: const EdgeInsets.all(3.5),
+                      blurSigma: 14,
+                      child: Stack(
+                        key: _modeStackKey,
+                        alignment: Alignment.center,
                         children: [
-                          for (final (isBatch, label) in [
-                            (false, l10n.singleMode),
-                            (true, l10n.batchMode),
-                          ])
-                            GestureDetector(
-                              onTap: () => setState(() => _batchMode = isBatch),
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 160),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 6,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: _batchMode == isBatch
-                                      ? Colors.white
-                                      : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                                child: Text(
-                                  label,
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: _batchMode == isBatch
-                                        ? Colors.black
-                                        : Colors.white70,
+                          LiquidSpringPill(
+                            stackKey: _modeStackKey,
+                            itemKeys: _modeItemKeys,
+                            selectedIndex: _batchMode ? 1 : 0,
+                            axis: Axis.horizontal,
+                            variant: LiquidPillVariant.solidMonochrome,
+                            forceDark: true,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              for (final (idx, isBatch, label) in [
+                                (0, false, l10n.singleMode),
+                                (1, true, l10n.batchMode),
+                              ])
+                                TactileScale(
+                                  key: _modeItemKeys[idx],
+                                  pressedScale: 0.95,
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () {
+                                      if (_batchMode != isBatch) {
+                                        HapticFeedback.selectionClick();
+                                        setState(() => _batchMode = isBatch);
+                                      }
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 17,
+                                        vertical: 6.5,
+                                      ),
+                                      child: Text(
+                                        label,
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: _batchMode == isBatch
+                                              ? Colors.black
+                                              : Colors.white70,
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ),
+                            ],
+                          ),
                         ],
                       ),
                     ),
@@ -809,50 +826,60 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
                     children: [
                       SizedBox(
                         width: 92,
-                        child: TextButton.icon(
-                          style: TextButton.styleFrom(
-                            foregroundColor: Colors.white70,
-                            padding: const EdgeInsets.symmetric(horizontal: 6),
-                          ),
-                          onPressed: _pickFromGallery,
-                          icon: const Icon(Icons.photo_library_outlined, size: 20),
-                          label: Text(
-                            l10n.importFiles,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 11.5),
+                        child: TactileScale(
+                          child: TextButton.icon(
+                            style: TextButton.styleFrom(
+                              foregroundColor: Colors.white70,
+                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                            ),
+                            onPressed: _pickFromGallery,
+                            icon: const Icon(
+                              Icons.photo_library_outlined,
+                              size: 20,
+                            ),
+                            label: Text(
+                              l10n.importFiles,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
                           ),
                         ),
                       ),
-                      GestureDetector(
-                        onTap: (_controller != null && !_capturing)
-                            ? _capturePhoto
-                            : null,
-                        child: Container(
-                          width: 72,
-                          height: 72,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white, width: 3.5),
-                          ),
-                          child: Center(
-                            child: _capturing
-                                ? const SizedBox(
-                                    width: 24,
-                                    height: 24,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.5,
-                                      color: Colors.white,
+                      TactileScale(
+                        pressedScale: 0.92,
+                        enabled: _controller != null && !_capturing,
+                        child: GestureDetector(
+                          onTap: (_controller != null && !_capturing)
+                              ? _capturePhoto
+                              : null,
+                          child: Container(
+                            width: 72,
+                            height: 72,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border:
+                                  Border.all(color: Colors.white, width: 3.5),
+                            ),
+                            child: Center(
+                              child: _capturing
+                                  ? const SizedBox(
+                                      width: 24,
+                                      height: 24,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.5,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : Container(
+                                      width: 56,
+                                      height: 56,
+                                      decoration: const BoxDecoration(
+                                        color: Colors.white,
+                                        shape: BoxShape.circle,
+                                      ),
                                     ),
-                                  )
-                                : Container(
-                                    width: 56,
-                                    height: 56,
-                                    decoration: const BoxDecoration(
-                                      color: Colors.white,
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
+                            ),
                           ),
                         ),
                       ),
@@ -860,59 +887,68 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
                         width: 92,
                         child: !widget.singleShot && _batch.isNotEmpty
                             ? Align(
-                                alignment: Alignment.centerRight,
-                                child: FilledButton(
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: Colors.white,
-                                    foregroundColor: Colors.black,
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 14, vertical: 10),
+                                alignment: AlignmentDirectional.centerEnd,
+                                child: TactileScale(
+                                  child: FilledButton(
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: Colors.white,
+                                      foregroundColor: Colors.black,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 10,
+                                      ),
+                                    ),
+                                    onPressed: _finishBatch,
+                                    child: Text(
+                                      '${l10n.done} (${_batch.length})',
+                                    ),
                                   ),
-                                  onPressed: _finishBatch,
-                                  child: Text('${l10n.done} (${_batch.length})'),
                                 ),
                               )
                             : Align(
-                                alignment: Alignment.centerRight,
-                                child: GestureDetector(
-                                  onTap: () {
-                                    if (!Platform.isAndroid) return;
-                                    final next = !_autoCapture;
-                                    setState(() {
-                                      _autoCapture = next;
-                                      _prevLumaSample = null;
-                                      _resetStability();
-                                    });
-                                    final ctrl = _controller;
-                                    if (ctrl != null && !ctrl.value.isStreamingImages) {
-                                      _startImageStream(ctrl);
-                                    }
-                                  },
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 10, vertical: 6),
-                                    decoration: BoxDecoration(
-                                      color: _autoCapture && Platform.isAndroid
-                                          ? Colors.white
-                                          : const Color(0xFF1F1F23),
-                                      borderRadius: BorderRadius.circular(14),
-                                      border: Border.all(
-                                        color: _autoCapture && Platform.isAndroid
-                                            ? Colors.white
-                                            : const Color(0xFF34343A),
+                                alignment: AlignmentDirectional.centerEnd,
+                                child: TactileScale(
+                                  pressedScale: 0.93,
+                                  child: GestureDetector(
+                                    onTap: () {
+                                      if (!Platform.isAndroid) return;
+                                      HapticFeedback.selectionClick();
+                                      final next = !_autoCapture;
+                                      setState(() {
+                                        _autoCapture = next;
+                                        _prevLumaSample = null;
+                                        _resetStability();
+                                      });
+                                      final ctrl = _controller;
+                                      if (ctrl != null &&
+                                          !ctrl.value.isStreamingImages) {
+                                        _startImageStream(ctrl);
+                                      }
+                                    },
+                                    child: KosmoricGlass(
+                                      forceDark: true,
+                                      borderRadius: BorderRadius.circular(999),
+                                      fillColorOverride:
+                                          (_autoCapture && Platform.isAndroid)
+                                              ? Colors.white
+                                              : null,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 11,
+                                        vertical: 6.5,
                                       ),
-                                    ),
-                                    child: Text(
-                                      _autoCapture && Platform.isAndroid
-                                          ? 'AUTO'
-                                          : 'MANUAL',
-                                      style: TextStyle(
-                                        color: _autoCapture && Platform.isAndroid
-                                            ? Colors.black
-                                            : Colors.white70,
-                                        fontSize: 10.5,
-                                        letterSpacing: 0.6,
-                                        fontWeight: FontWeight.w700,
+                                      child: Text(
+                                        _autoCapture && Platform.isAndroid
+                                            ? 'AUTO'
+                                            : 'MANUAL',
+                                        style: TextStyle(
+                                          color: _autoCapture &&
+                                                  Platform.isAndroid
+                                              ? Colors.black
+                                              : Colors.white70,
+                                          fontSize: 10.5,
+                                          letterSpacing: 0.6,
+                                          fontWeight: FontWeight.w700,
+                                        ),
                                       ),
                                     ),
                                   ),

@@ -11,6 +11,7 @@ import '../../core/l10n/app_localizations.dart';
 import '../../core/models/document_model.dart';
 import '../../core/pdf/pdf_tools.dart';
 import '../../core/state/app_controller.dart';
+import '../../ui/widgets/glass_surface.dart';
 import '../capture/camera_scan_screen.dart';
 
 /// Represents a resolved source chosen by any offline tool (library doc, image, or PDF).
@@ -54,46 +55,50 @@ class ToolSourcePicker {
 
     final mode = await showModalBottomSheet<String>(
       context: context,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (title != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 6),
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => KosmoricGlass(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (title != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 6),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        title,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),
-                ),
-              if (allowCamera && !Platform.isLinux)
+                if (allowCamera && !Platform.isLinux)
+                  ListTile(
+                    leading: Icon(Icons.camera_alt_outlined,
+                        color: Theme.of(context).colorScheme.primary),
+                    title: Text(l10n.capture),
+                    onTap: () => Navigator.of(ctx).pop('camera'),
+                  ),
                 ListTile(
-                  leading: Icon(Icons.camera_alt_outlined,
+                  leading: Icon(Icons.image_outlined,
                       color: Theme.of(context).colorScheme.primary),
-                  title: Text(l10n.capture),
-                  onTap: () => Navigator.of(ctx).pop('camera'),
+                  title: Text(l10n.importImages),
+                  onTap: () => Navigator.of(ctx).pop('image'),
                 ),
-              ListTile(
-                leading: Icon(Icons.image_outlined,
-                    color: Theme.of(context).colorScheme.primary),
-                title: Text(l10n.importImages),
-                onTap: () => Navigator.of(ctx).pop('image'),
-              ),
-              if (hasDocs)
-                ListTile(
-                  leading: const Icon(Icons.description_outlined),
-                  title: Text(l10n.chooseFromLibrary),
-                  onTap: () => Navigator.of(ctx).pop('library'),
-                ),
-            ],
+                if (hasDocs)
+                  ListTile(
+                    leading: const Icon(Icons.description_outlined),
+                    title: Text(l10n.chooseFromLibrary),
+                    onTap: () => Navigator.of(ctx).pop('library'),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -149,48 +154,52 @@ class ToolSourcePicker {
 
     final mode = await showModalBottomSheet<String>(
       context: context,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (title != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 6),
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => KosmoricGlass(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (title != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 6),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        title,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),
-                ),
-              if (hasDocs)
-                ListTile(
-                  leading: Icon(Icons.description_outlined,
-                      color: Theme.of(context).colorScheme.primary),
-                  title: Text(l10n.chooseFromLibrary),
-                  onTap: () => Navigator.of(ctx).pop('library'),
-                ),
-              if (allowPdf)
-                ListTile(
-                  leading: Icon(Icons.picture_as_pdf_outlined,
-                      color: Theme.of(context).colorScheme.primary),
-                  title: Text(l10n.choosePdf),
-                  onTap: () => Navigator.of(ctx).pop('pdf'),
-                ),
-              if (allowImages)
-                ListTile(
-                  leading: Icon(Icons.image_outlined,
-                      color: Theme.of(context).colorScheme.primary),
-                  title: Text(l10n.importImages),
-                  onTap: () => Navigator.of(ctx).pop('images'),
-                ),
-            ],
+                if (hasDocs)
+                  ListTile(
+                    leading: Icon(Icons.description_outlined,
+                        color: Theme.of(context).colorScheme.primary),
+                    title: Text(l10n.chooseFromLibrary),
+                    onTap: () => Navigator.of(ctx).pop('library'),
+                  ),
+                if (allowPdf)
+                  ListTile(
+                    leading: Icon(Icons.picture_as_pdf_outlined,
+                        color: Theme.of(context).colorScheme.primary),
+                    title: Text(l10n.choosePdf),
+                    onTap: () => Navigator.of(ctx).pop('pdf'),
+                  ),
+                if (allowImages)
+                  ListTile(
+                    leading: Icon(Icons.image_outlined,
+                        color: Theme.of(context).colorScheme.primary),
+                    title: Text(l10n.importImages),
+                    onTap: () => Navigator.of(ctx).pop('images'),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -263,66 +272,74 @@ class ToolSourcePicker {
     return showModalBottomSheet<ScannedDocument>(
       context: context,
       isScrollControlled: true,
+      backgroundColor: Colors.transparent,
       builder: (ctx) => DraggableScrollableSheet(
         expand: false,
         initialChildSize: 0.6,
         maxChildSize: 0.88,
-        builder: (_, scrollCtrl) => Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 16, 8),
-              child: Row(
-                children: [
-                  Text(
-                    l10n.chooseFromLibrary,
-                    style: const TextStyle(
-                      fontSize: 16.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.of(ctx).pop(),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-            Expanded(
-              child: ListView.builder(
-                controller: scrollCtrl,
-                itemCount: docs.length,
-                itemBuilder: (_, idx) {
-                  final d = docs[idx];
-                  final thumb = d.pages.isNotEmpty
-                      ? File(ctrl.paths.thumbnailPath(d.pages.first.thumbnailFile))
-                      : null;
-                  return ListTile(
-                    leading: Container(
-                      width: 38,
-                      height: 48,
-                      clipBehavior: Clip.antiAlias,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(6),
-                        color: Theme.of(ctx).scaffoldBackgroundColor,
+        builder: (_, scrollCtrl) => KosmoricGlass(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 16, 8),
+                child: Row(
+                  children: [
+                    Text(
+                      l10n.chooseFromLibrary,
+                      style: const TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w600,
                       ),
-                      child: thumb != null && thumb.existsSync()
-                          ? Image.file(thumb, fit: BoxFit.cover)
-                          : const Icon(Icons.description_outlined, size: 18),
                     ),
-                    title: Text(
-                      d.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    const Spacer(),
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.of(ctx).pop(),
                     ),
-                    subtitle: Text('${d.pages.length} ${l10n.pages}'),
-                    onTap: () => Navigator.of(ctx).pop(d),
-                  );
-                },
+                  ],
+                ),
               ),
-            ),
-          ],
+              const Divider(height: 1),
+              Expanded(
+                child: ListView.builder(
+                  controller: scrollCtrl,
+                  itemCount: docs.length,
+                  itemBuilder: (_, idx) {
+                    final d = docs[idx];
+                    final thumb = d.pages.isNotEmpty
+                        ? File(
+                            ctrl.paths.thumbnailPath(
+                              d.pages.first.thumbnailFile,
+                            ),
+                          )
+                        : null;
+                    return ListTile(
+                      leading: Container(
+                        width: 38,
+                        height: 48,
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(6),
+                          color: Theme.of(ctx).scaffoldBackgroundColor,
+                        ),
+                        child: thumb != null && thumb.existsSync()
+                            ? Image.file(thumb, fit: BoxFit.cover)
+                            : const Icon(Icons.description_outlined, size: 18),
+                      ),
+                      title: Text(
+                        d.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text('${d.pages.length} ${l10n.pages}'),
+                      onTap: () => Navigator.of(ctx).pop(d),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

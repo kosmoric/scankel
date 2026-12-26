@@ -11,6 +11,7 @@ import '../../core/models/document_model.dart';
 import '../../core/models/filter_params.dart';
 import '../../core/pdf/pdf_generator.dart';
 import '../../core/state/app_controller.dart';
+import '../../ui/widgets/glass_surface.dart';
 
 /// Modal bottom sheet for exporting documents as PDF, JPG, or PNG with ZERO watermarks,
 /// optional PDF compression profiles, and optional ISO 32000-1 password encryption.
@@ -23,6 +24,7 @@ class ExportSheet extends StatefulWidget {
     return showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      backgroundColor: Colors.transparent,
       builder: (_) => ExportSheet(document: doc),
     );
   }
@@ -235,9 +237,13 @@ class _ExportSheetState extends State<ExportSheet> {
     final cs = Theme.of(context).colorScheme;
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottomInset),
-      child: Column(
+    return KosmoricGlass(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottomInset),
+          child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -355,6 +361,8 @@ class _ExportSheetState extends State<ExportSheet> {
             ],
           ),
         ],
+      ),
+        ),
       ),
     );
   }

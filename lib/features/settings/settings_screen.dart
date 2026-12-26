@@ -7,6 +7,7 @@ import '../../core/l10n/app_localizations.dart';
 import '../../core/models/filter_params.dart';
 import '../../core/pdf/pdf_generator.dart';
 import '../../core/state/app_controller.dart';
+import '../../ui/widgets/glass_surface.dart';
 import '../../ui/widgets/scankel_logo.dart';
 import '../editor/signature_pad_screen.dart';
 
@@ -63,7 +64,7 @@ class SettingsScreen extends StatelessWidget {
           title: Text(l10n.settings),
         ),
         body: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 118),
           children: [
             _SectionHeader(l10n.theme, color: textMuted),
             Card(
@@ -215,7 +216,7 @@ class SettingsScreen extends StatelessWidget {
                         Text(l10n.savedLocallyCount(ctrl.signatures.length)),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(
+                      SmoothFadeSlideRoute(
                         builder: (_) => const SignaturePadScreen(),
                       ),
                     ),
