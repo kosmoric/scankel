@@ -163,8 +163,8 @@ class AppController extends ChangeNotifier {
         filter: effectiveFilter.filter,
         quarterTurns: effectiveFilter.quarterTurns,
         quad: effectiveQuad.isFullFrame ? null : effectiveQuad,
-        maxDim: 2200,
-        jpegQuality: 90,
+        maxDim: 2400,
+        jpegQuality: 92,
         thumbMaxDim: AppConstants.thumbnailMaxDim,
       );
       if (native != null) {
@@ -389,8 +389,8 @@ class AppController extends ChangeNotifier {
                 filter: page.filterParams.filter,
                 quarterTurns: page.filterParams.quarterTurns,
                 quad: page.cropQuad.isFullFrame ? null : page.cropQuad,
-                maxDim: 2200,
-                jpegQuality: 90,
+                maxDim: 2400,
+                jpegQuality: 92,
                 thumbMaxDim: AppConstants.thumbnailMaxDim,
               )
             : null;
@@ -488,8 +488,8 @@ class AppController extends ChangeNotifier {
                 filter: targetParams.filter,
                 quarterTurns: targetParams.quarterTurns,
                 quad: origPage.cropQuad.isFullFrame ? null : origPage.cropQuad,
-                maxDim: 2200,
-                jpegQuality: 90,
+                maxDim: 2400,
+                jpegQuality: 92,
                 thumbMaxDim: AppConstants.thumbnailMaxDim,
               )
             : null;

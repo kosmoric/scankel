@@ -34,23 +34,23 @@ class GcdrNetEnhancer(private val context: Context) {
         private const val GCNET_ASSET = "gcnet.onnx"
         private const val MAX_MODEL_DIM = 512
 
-        // Precomputed 512-entry LUTs for chroma-aware dual-curve tone mapping.
+        // Precomputed 512-entry LUTs for gentle, anti-alias-preserving dual-curve tone mapping:
+        // - Neutral text & paper: blackPt=0.14, whiteSnap=0.89, gamma=1.38 (unbroken strokes + spotless #FFFFFF)
+        // - Colored graphics/headers: blackPt=0.06, whitePt=0.98, gamma=1.08 (natural colors + crisp white header text)
         private val neutralInkLut = FloatArray(512) { i ->
             val lum = (i / 511f) * 1.2f
-            if (lum >= 0.83f) {
+            if (lum >= 0.89f) {
                 1f
             } else {
-                val t = ((lum - 0.28f) / 0.55f).coerceIn(0f, 1f)
-                val gamma = t.toDouble().pow(1.85).toFloat()
-                val smooth = t * t * (3f - 2f * t)
-                (gamma * 0.65f + smooth * 0.35f).coerceIn(0f, 1f)
+                val t = ((lum - 0.14f) / (0.89f - 0.14f)).coerceIn(0f, 1f)
+                t.toDouble().pow(1.38).toFloat().coerceIn(0f, 1f)
             }
         }
 
         private val colorCurveLut = FloatArray(512) { i ->
             val lum = (i / 511f) * 1.2f
-            val t = ((lum - 0.10f) / (0.96f - 0.10f)).coerceIn(0f, 1f)
-            t.toDouble().pow(1.15).toFloat().coerceIn(0f, 1f)
+            val t = ((lum - 0.06f) / (0.98f - 0.06f)).coerceIn(0f, 1f)
+            t.toDouble().pow(1.08).toFloat().coerceIn(0f, 1f)
         }
 
         /**
@@ -68,11 +68,11 @@ class GcdrNetEnhancer(private val context: Context) {
             h: Int,
         ): IntArray {
             val n = w * h
-            // 1. Adaptive local white-point calibration (~120px long edge).
+            // 1. Smooth, halo-free local white-paper calibration (~80px long edge, 3 blur passes).
             val maxSide = max(w, h).toFloat()
-            val scale = (120f / maxSide).coerceAtMost(1f)
-            val gw = max(12, (w * scale).roundToInt())
-            val gh = max(12, (h * scale).roundToInt())
+            val scale = (80f / maxSide).coerceAtMost(1f)
+            val gw = max(10, (w * scale).roundToInt())
+            val gh = max(10, (h * scale).roundToInt())
             val nG = gw * gh
             val cellW = w.toFloat() / gw
             val cellH = h.toFloat() / gh
@@ -103,16 +103,27 @@ class GcdrNetEnhancer(private val context: Context) {
                     if (cnt > 0) {
                         java.util.Arrays.sort(cellSamples, 0, cnt)
                         val p85 = ((cnt - 1) * 0.85f).roundToInt().coerceIn(0, cnt - 1)
-                        grid[gy * gw + gx] = cellSamples[p85].coerceIn(0.25f, 1.2f)
+                        grid[gy * gw + gx] = cellSamples[p85].coerceIn(0.35f, 1.15f)
                     } else {
                         grid[gy * gw + gx] = 1f
                     }
                 }
             }
 
-            // Smooth local white grid with two separable 5-tap box passes.
+            val sortedRaw = grid.copyOf()
+            sortedRaw.sort()
+            val paperRef = max(0.60f, sortedRaw[(nG * 0.82f).toInt().coerceIn(0, nG - 1)])
+
+            // Clamp non-paper cells (dark photos / colored headers) toward paperRef BEFORE blurring
+            // so brown/gold headers are never mistaken for shadowed white paper!
+            for (i in 0 until nG) {
+                if (grid[i] < paperRef * 0.76f) {
+                    grid[i] = paperRef * 0.88f + grid[i] * 0.12f
+                }
+            }
+
             val tmp = FloatArray(nG)
-            repeat(2) {
+            repeat(3) {
                 for (y in 0 until gh) {
                     val row = y * gw
                     for (x in 0 until gw) {
@@ -138,10 +149,6 @@ class GcdrNetEnhancer(private val context: Context) {
                 }
             }
 
-            val sortedGrid = grid.copyOf()
-            sortedGrid.sort()
-            val paperRef = max(0.55f, sortedGrid[(nG * 0.82f).toInt().coerceIn(0, nG - 1)])
-
             val invW = if (w > 1) 1f / (w - 1) else 0f
             val invH = if (h > 1) 1f / (h - 1) else 0f
             val out = IntArray(n)
@@ -162,37 +169,45 @@ class GcdrNetEnhancer(private val context: Context) {
                     val top = grid[row0 + x0] + (grid[row0 + x1] - grid[row0 + x0]) * tx
                     val bot = grid[row1 + x0] + (grid[row1 + x1] - grid[row1 + x0]) * tx
                     val localWhite = top + (bot - top) * ty
-                    // Blend local paper white with global ref so dark figures never blow out.
-                    val darkGuard = ((localWhite / paperRef - 0.45f) / 0.35f).coerceIn(0.30f, 1f)
-                    val effWhite = max(0.35f, paperRef * (1f - darkGuard) + localWhite * darkGuard)
+                    val effWhite = max(paperRef * 0.78f, paperRef * 0.25f + localWhite * 0.75f)
 
-                    val nr = (normR[idx] / effWhite).coerceIn(0f, 1.2f)
-                    val ng = (normG[idx] / effWhite).coerceIn(0f, 1.2f)
-                    val nb = (normB[idx] / effWhite).coerceIn(0f, 1.2f)
+                    val r0 = normR[idx]
+                    val g0 = normG[idx]
+                    val b0 = normB[idx]
+                    val rawMax = max(r0, max(g0, b0))
+                    val rawMin = min(r0, min(g0, b0))
+                    val rawChroma = rawMax - rawMin
+                    val cw = ((rawChroma - 0.07f) / 0.11f).coerceIn(0f, 1f)
+
+                    // Colored regions normalize more gently toward paperRef so warm gold/brown
+                    // banners keep their true hue and luminance without neon blowout.
+                    val whiteDiv = effWhite * (1f - cw * 0.45f) + max(0.88f, paperRef) * (cw * 0.45f)
+                    val nr = (r0 / whiteDiv).coerceIn(0f, 1.2f)
+                    val ng = (g0 / whiteDiv).coerceIn(0f, 1.2f)
+                    val nb = (b0 / whiteDiv).coerceIn(0f, 1.2f)
 
                     val lum = 0.299f * nr + 0.587f * ng + 0.114f * nb
                     val maxC = max(nr, max(ng, nb))
                     val minC = min(nr, min(ng, nb))
                     val chroma = maxC - minC
-                    val cw = ((chroma - 0.08f) / 0.12f).coerceIn(0f, 1f)
 
                     val li = ((lum / 1.2f) * 511f).toInt().coerceIn(0, 511)
 
-                    // Neutral text & paper path.
+                    // Neutral text & paper path (smooth anti-aliased strokes + spotless white paper).
                     val nTargetLum = neutralInkLut[li]
                     val nScale = if (lum > 0.005f) nTargetLum / lum else 1f
                     var nR = (nr * nScale).coerceIn(0f, 1f)
                     var nG = (ng * nScale).coerceIn(0f, 1f)
                     var nB = (nb * nScale).coerceIn(0f, 1f)
-                    if (lum > 0.78f && chroma < 0.09f) {
-                        val desat = (((lum - 0.78f) / 0.08f).coerceIn(0f, 1f) *
-                            ((0.09f - chroma) / 0.09f).coerceIn(0f, 1f)).coerceIn(0f, 1f)
+                    if (lum > 0.84f && chroma < 0.08f) {
+                        val desat = (((lum - 0.84f) / 0.06f).coerceIn(0f, 1f) *
+                            ((0.08f - chroma) / 0.08f).coerceIn(0f, 1f)).coerceIn(0f, 1f)
                         nR = nR * (1f - desat) + nTargetLum * desat
                         nG = nG * (1f - desat) + nTargetLum * desat
                         nB = nB * (1f - desat) + nTargetLum * desat
                     }
 
-                    // Colored graphics / banners / stamps path.
+                    // Colored graphics / headers / stamps path.
                     var rOut = nR
                     var gOut = nG
                     var bOut = nB
@@ -203,9 +218,9 @@ class GcdrNetEnhancer(private val context: Context) {
                         val cgRaw = (ng * cScale).coerceIn(0f, 1f)
                         val cbRaw = (nb * cScale).coerceIn(0f, 1f)
                         val cm = 0.299f * crRaw + 0.587f * cgRaw + 0.114f * cbRaw
-                        val cR = (cm + (crRaw - cm) * 1.22f).coerceIn(0f, 1f)
-                        val cG = (cm + (cgRaw - cm) * 1.22f).coerceIn(0f, 1f)
-                        val cB = (cm + (cbRaw - cm) * 1.22f).coerceIn(0f, 1f)
+                        val cR = (cm + (crRaw - cm) * 1.08f).coerceIn(0f, 1f)
+                        val cG = (cm + (cgRaw - cm) * 1.08f).coerceIn(0f, 1f)
+                        val cB = (cm + (cbRaw - cm) * 1.08f).coerceIn(0f, 1f)
                         rOut = nR * (1f - cw) + cR * cw
                         gOut = nG * (1f - cw) + cG * cw
                         bOut = nB * (1f - cw) + cB * cw
@@ -218,8 +233,8 @@ class GcdrNetEnhancer(private val context: Context) {
                 }
             }
 
-            // Separable 5-tap Gaussian ([1, 4, 6, 4, 1] / 16) thresholded unsharp mask.
-            return unsharpMask5x5(out, w, h, amount = 0.85f, threshold = 5)
+            // Subtle separable 5-tap Gaussian ([1, 4, 6, 4, 1] / 16) noise-thresholded unsharp mask.
+            return unsharpMask5x5(out, w, h, amount = 0.42f, threshold = 6)
         }
 
         fun unsharpMask5x5(

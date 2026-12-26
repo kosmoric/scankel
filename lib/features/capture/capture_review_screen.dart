@@ -133,13 +133,13 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
     final idx = _index;
     final fp = _filters[idx];
     final key = _previewKey(idx, fp);
+    final isOriginal =
+        fp.filter == DocumentFilter.original && fp.quarterTurns % 4 == 0;
 
-    // Fast single-pass load when this page hasn't been prepared yet:
-    // uses native Android libjpeg-turbo + downsampled illumination map (~120ms)
-    // and falls back to pure-Dart isolate on desktop.
-    if (!_warpedBaseCache.containsKey(idx) || !_thumbCache.containsKey(idx)) {
-      final isOriginal =
-          fp.filter == DocumentFilter.original && fp.quarterTurns % 4 == 0;
+    // Stage 1 (~60–90ms): resolve/snap the 4-corner quad on the 3600px image
+    // and display the sharp 2000px cropped upright Original IMMEDIATELY so the
+    // user sees the clean cropped page right away while GC-Net Enhance runs.
+    if (!_warpedBaseCache.containsKey(idx)) {
       if (mounted && !isOriginal) {
         setState(() {
           _enhancing = true;
@@ -147,26 +147,49 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
         });
         _idleScanCtrl.repeat(reverse: true);
       }
-      final bundle = await ImagePipeline.prepareReviewBundle(
+      final baseBundle = await ImagePipeline.prepareWarpedBase(
         originalBytes: _originals[idx],
         cropQuad: _quads[idx],
         fallbackQuad: _fallbackQuads[idx],
+        autoDetectQuad: widget.autoDetectQuad,
+        previewMaxDim: 2000,
+      );
+      if (widget.autoDetectQuad &&
+          _quads[idx].isFullFrame &&
+          !baseBundle.detectedQuad.isFullFrame) {
+        _quads[idx] = baseBundle.detectedQuad;
+      }
+      _warpedBaseCache[idx] = baseBundle.warpedBaseJpg;
+      if (mounted && idx == _index) {
+        setState(() {});
+      }
+    }
+
+    // Stage 2 (~250–350ms in background while cropped Original is already visible):
+    // run GC-Net Enhance + build filter thumbnails, then smoothly wipe-reveal!
+    if (!_thumbCache.containsKey(idx)) {
+      if (mounted && idx == _index && !isOriginal && !_enhancing) {
+        setState(() {
+          _enhancing = true;
+          if (animateSweep) _sweeping = true;
+        });
+        _idleScanCtrl.repeat(reverse: true);
+      }
+      final enh = await ImagePipeline.enhanceReviewFromBase(
+        warpedBaseJpg: _warpedBaseCache[idx]!,
         initialParams: fp,
         filterOrder: _filterOrder,
-        autoDetectQuad: widget.autoDetectQuad,
-        previewMaxDim: 1600,
+        previewMaxDim: 2000,
       );
-      if (widget.autoDetectQuad && _quads[idx].isFullFrame && !bundle.detectedQuad.isFullFrame) {
-        _quads[idx] = bundle.detectedQuad;
-      }
-      _warpedBaseCache[idx] = bundle.warpedBaseJpg;
-      _previewCache[key] = bundle.previewJpg;
-      _thumbCache[idx] = bundle.thumbnails;
+      _previewCache[key] = enh.previewJpg;
+      _thumbCache[idx] = enh.thumbnails;
       if (mounted && idx == _index) {
         _idleScanCtrl.stop();
         setState(() => _enhancing = false);
         if (animateSweep && !isOriginal) {
           _scanSweepCtrl.forward(from: 0.0);
+        } else if (mounted) {
+          setState(() => _sweeping = false);
         }
       }
       return;
@@ -181,13 +204,13 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
         _idleScanCtrl.repeat(reverse: true);
       }
       final base = _warpedBaseCache[idx]!;
-      final rendered = fp.filter == DocumentFilter.original && fp.quarterTurns % 4 == 0
+      final rendered = isOriginal
           ? base
           : await ImagePipeline.renderFilterPreview(
               croppedBaseBytes: base,
               filterParams: fp,
-              maxDim: 1600,
-              jpegQuality: 88,
+              maxDim: 2000,
+              jpegQuality: 90,
             );
       _previewCache[key] = rendered;
       if (mounted && idx == _index) {
@@ -333,7 +356,10 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
     final fp = _filters[_index];
     final key = _previewKey(_index, fp);
     final enhancedBytes = _previewCache[key];
-    final origBytes = _warpedBaseCache[_index] ?? _originals[_index];
+    final warpedBase = _warpedBaseCache[_index];
+    final waitingInitialCrop =
+        warpedBase == null && widget.autoDetectQuad && _quads[_index].isFullFrame;
+    final origBytes = warpedBase ?? _originals[_index];
     final thumbs = _thumbCache[_index];
 
     return Scaffold(
@@ -431,7 +457,22 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
                           child: child,
                         ),
                       ),
-                      child: AnimatedBuilder(
+                      child: waitingInitialCrop
+                          ? const SizedBox(
+                              width: 48,
+                              height: 48,
+                              child: Center(
+                                child: SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white54,
+                                  ),
+                                ),
+                              ),
+                            )
+                          : AnimatedBuilder(
                         animation: Listenable.merge([_scanSweepCtrl, _idleScanCtrl]),
                         builder: (context, _) {
                           final hasEnhanced = enhancedBytes != null;

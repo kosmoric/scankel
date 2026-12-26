@@ -22,6 +22,28 @@ class NativeRenderedPage {
   });
 }
 
+/// Output of Stage 1 progressive review (cropped upright base + resolved quad).
+class NativeWarpedBase {
+  final Uint8List warpedBaseJpg;
+  final QuadPoints detectedQuad;
+
+  const NativeWarpedBase({
+    required this.warpedBaseJpg,
+    required this.detectedQuad,
+  });
+}
+
+/// Output of Stage 2 progressive review (enhanced preview + filter strip thumbnails).
+class NativeEnhancedReview {
+  final Uint8List previewJpg;
+  final Map<DocumentFilter, Uint8List> thumbnails;
+
+  const NativeEnhancedReview({
+    required this.previewJpg,
+    required this.thumbnails,
+  });
+}
+
 /// Output of native single-pass review preview bundle (with perspective crop).
 class NativeReviewBundle {
   final Uint8List warpedBaseJpg;
@@ -101,6 +123,79 @@ class NativeFastImage {
     }
   }
 
+  static Future<NativeWarpedBase?> prepareWarpedBase({
+    required Uint8List bytes,
+    QuadPoints? quad,
+    QuadPoints? fallbackQuad,
+    bool autoDetectQuad = false,
+    int previewMaxDim = 2000,
+  }) async {
+    if (!isSupported) return null;
+    try {
+      final res = await _channel.invokeMapMethod<Object?, Object?>(
+        'prepareWarpedBase',
+        {
+          'bytes': bytes,
+          'previewMaxDim': previewMaxDim,
+          'autoDetectQuad': autoDetectQuad,
+          if (quad != null && !quad.isFullFrame) 'quad': _quadToList(quad),
+          if (fallbackQuad != null && !fallbackQuad.isFullFrame)
+            'fallbackQuad': _quadToList(fallbackQuad),
+        },
+      );
+      if (res == null) return null;
+      final base = res['warpedBaseJpg'] as Uint8List?;
+      if (base == null) return null;
+      return NativeWarpedBase(
+        warpedBaseJpg: base,
+        detectedQuad: _parseQuad(res['quad']) ?? quad ?? QuadPoints.full,
+      );
+    } catch (e) {
+      debugPrint('NativeFastImage.prepareWarpedBase failed: $e');
+      return null;
+    }
+  }
+
+  static Future<NativeEnhancedReview?> enhanceReviewFromBase({
+    required Uint8List warpedBaseJpg,
+    required DocumentFilter initialFilter,
+    required int quarterTurns,
+    required List<DocumentFilter> filterOrder,
+    int previewMaxDim = 2000,
+    int thumbMaxDim = 160,
+  }) async {
+    if (!isSupported) return null;
+    try {
+      final res = await _channel.invokeMapMethod<Object?, Object?>(
+        'enhanceReviewFromBase',
+        {
+          'warpedBaseJpg': warpedBaseJpg,
+          'initialFilter': initialFilter.name,
+          'quarterTurns': quarterTurns,
+          'previewMaxDim': previewMaxDim,
+          'thumbMaxDim': thumbMaxDim,
+          'filterOrder': filterOrder.map((f) => f.name).toList(),
+        },
+      );
+      if (res == null) return null;
+      final prev = res['previewJpg'] as Uint8List?;
+      final rawThumbs = res['thumbnails'] as Map<Object?, Object?>?;
+      if (prev == null || rawThumbs == null) return null;
+      final thumbs = <DocumentFilter, Uint8List>{};
+      for (final f in filterOrder) {
+        final tb = rawThumbs[f.name];
+        if (tb is Uint8List) thumbs[f] = tb;
+      }
+      return NativeEnhancedReview(
+        previewJpg: prev,
+        thumbnails: thumbs,
+      );
+    } catch (e) {
+      debugPrint('NativeFastImage.enhanceReviewFromBase failed: $e');
+      return null;
+    }
+  }
+
   static Future<NativeReviewBundle?> prepareReviewBundle({
     required Uint8List bytes,
     required DocumentFilter initialFilter,
@@ -109,7 +204,7 @@ class NativeFastImage {
     QuadPoints? quad,
     QuadPoints? fallbackQuad,
     bool autoDetectQuad = false,
-    int previewMaxDim = 1600,
+    int previewMaxDim = 2000,
     int thumbMaxDim = 160,
   }) async {
     if (!isSupported) return null;
@@ -156,8 +251,8 @@ class NativeFastImage {
     required Uint8List bytes,
     required DocumentFilter filter,
     required int quarterTurns,
-    int maxDim = 1080,
-    int jpegQuality = 85,
+    int maxDim = 2000,
+    int jpegQuality = 90,
   }) async {
     if (!isSupported) return null;
     try {
@@ -176,8 +271,8 @@ class NativeFastImage {
 
   static Future<Uint8List?> normalizeImage({
     required Uint8List bytes,
-    int maxDim = 2200,
-    int jpegQuality = 90,
+    int maxDim = 2400,
+    int jpegQuality = 92,
   }) async {
     if (!isSupported) return null;
     try {
@@ -197,8 +292,8 @@ class NativeFastImage {
     required DocumentFilter filter,
     required int quarterTurns,
     QuadPoints? quad,
-    int maxDim = 2200,
-    int jpegQuality = 90,
+    int maxDim = 2400,
+    int jpegQuality = 92,
     int thumbMaxDim = 360,
   }) async {
     if (!isSupported) return null;

@@ -11,6 +11,28 @@ import 'image_filters.dart';
 import 'native_fast_image.dart';
 import 'perspective_transformer.dart';
 
+/// Stage 1 output for progressive [CaptureReviewScreen] loading.
+class WarpedBaseBundle {
+  final Uint8List warpedBaseJpg;
+  final QuadPoints detectedQuad;
+
+  const WarpedBaseBundle({
+    required this.warpedBaseJpg,
+    this.detectedQuad = QuadPoints.full,
+  });
+}
+
+/// Stage 2 output for progressive [CaptureReviewScreen] loading.
+class EnhancedReviewBundle {
+  final Uint8List previewJpg;
+  final Map<DocumentFilter, Uint8List> thumbnails;
+
+  const EnhancedReviewBundle({
+    required this.previewJpg,
+    required this.thumbnails,
+  });
+}
+
 /// Fast single-pass bundle for [CaptureReviewScreen] so we decode a captured
 /// page only ONCE instead of spawning 7 separate isolates.
 class ReviewBundle {
@@ -68,12 +90,12 @@ class ImagePipeline {
       }
       final upright = img.bakeOrientation(decoded);
       final maxSide = math.max(upright.width, upright.height);
-      final sized = maxSide > 2200
+      final sized = maxSide > 2400
           ? (upright.width >= upright.height
-              ? img.copyResize(upright, width: 2200, interpolation: img.Interpolation.linear)
-              : img.copyResize(upright, height: 2200, interpolation: img.Interpolation.linear))
+              ? img.copyResize(upright, width: 2400, interpolation: img.Interpolation.linear)
+              : img.copyResize(upright, height: 2400, interpolation: img.Interpolation.linear))
           : upright;
-      return Uint8List.fromList(img.encodeJpg(sized, quality: 90));
+      return Uint8List.fromList(img.encodeJpg(sized, quality: 92));
     });
   }
 
@@ -81,6 +103,135 @@ class ImagePipeline {
   /// (On Android, primary scanning uses Google ML Kit Document Scanner.)
   static Future<EdgeDetectionResult> detectEdges(Uint8List imageBytes) {
     return Isolate.run(() => EdgeDetector.detectFromBytes(imageBytes));
+  }
+
+  /// Stage 1 (~60ms on Android): resolves/snaps the 4-corner quad on the full-res
+  /// image and returns the sharp cropped upright `warpedBaseJpg` (`2000px`, quality 90)
+  /// so [CaptureReviewScreen] can show the cropped Original immediately.
+  static Future<WarpedBaseBundle> prepareWarpedBase({
+    required Uint8List originalBytes,
+    required QuadPoints cropQuad,
+    QuadPoints? fallbackQuad,
+    bool autoDetectQuad = false,
+    int previewMaxDim = 2000,
+  }) async {
+    final native = await NativeFastImage.prepareWarpedBase(
+      bytes: originalBytes,
+      quad: cropQuad.isFullFrame ? null : cropQuad,
+      fallbackQuad:
+          (fallbackQuad != null && !fallbackQuad.isFullFrame) ? fallbackQuad : null,
+      autoDetectQuad: autoDetectQuad && cropQuad.isFullFrame,
+      previewMaxDim: previewMaxDim,
+    );
+    if (native != null) {
+      return WarpedBaseBundle(
+        warpedBaseJpg: native.warpedBaseJpg,
+        detectedQuad: native.detectedQuad,
+      );
+    }
+
+    final quadJson = cropQuad.toJson();
+    final fallbackQuadJson =
+        (fallbackQuad != null && !fallbackQuad.isFullFrame)
+            ? fallbackQuad.toJson()
+            : null;
+    return Isolate.run(() {
+      final decoded = img.decodeImage(originalBytes);
+      if (decoded == null) {
+        return WarpedBaseBundle(warpedBaseJpg: originalBytes);
+      }
+      var base = img.bakeOrientation(decoded);
+      var quad = QuadPoints.fromJson(quadJson);
+      if (quad.isFullFrame) {
+        if (fallbackQuadJson != null) {
+          quad = QuadPoints.fromJson(fallbackQuadJson);
+        } else if (autoDetectQuad) {
+          final det = EdgeDetector.detectFromImage(base);
+          if (det.foundDocument && !det.quad.isFullFrame) {
+            quad = det.quad;
+          }
+        }
+      }
+      if (!quad.isFullFrame) {
+        base = PerspectiveTransformer.warpQuad(
+          base,
+          quad,
+          maxOutputDim: previewMaxDim,
+        );
+      } else {
+        final maxSide = math.max(base.width, base.height);
+        if (maxSide > previewMaxDim) {
+          base = base.width >= base.height
+              ? img.copyResize(base, width: previewMaxDim, interpolation: img.Interpolation.linear)
+              : img.copyResize(base, height: previewMaxDim, interpolation: img.Interpolation.linear);
+        }
+      }
+      final baseJpg =
+          quad.isFullFrame && math.max(decoded.width, decoded.height) <= previewMaxDim
+              ? originalBytes
+              : Uint8List.fromList(img.encodeJpg(base, quality: 90));
+      return WarpedBaseBundle(warpedBaseJpg: baseJpg, detectedQuad: quad);
+    });
+  }
+
+  /// Stage 2: enhances the already-cropped `warpedBaseJpg` + generates filter thumbnails.
+  static Future<EnhancedReviewBundle> enhanceReviewFromBase({
+    required Uint8List warpedBaseJpg,
+    required FilterParams initialParams,
+    required List<DocumentFilter> filterOrder,
+    int previewMaxDim = 2000,
+    int thumbMaxDim = 160,
+  }) async {
+    if (initialParams.brightness.abs() < 0.01 &&
+        initialParams.contrast.abs() < 0.01 &&
+        initialParams.sharpness < 0.5) {
+      final native = await NativeFastImage.enhanceReviewFromBase(
+        warpedBaseJpg: warpedBaseJpg,
+        initialFilter: initialParams.filter,
+        quarterTurns: initialParams.quarterTurns,
+        filterOrder: filterOrder,
+        previewMaxDim: previewMaxDim,
+        thumbMaxDim: thumbMaxDim,
+      );
+      if (native != null) {
+        return EnhancedReviewBundle(
+          previewJpg: native.previewJpg,
+          thumbnails: native.thumbnails,
+        );
+      }
+    }
+
+    final filterJson = initialParams.toJson();
+    final filterNames = filterOrder.map((f) => f.name).toList();
+    return Isolate.run(() {
+      final decoded = img.decodeImage(warpedBaseJpg);
+      if (decoded == null) {
+        return EnhancedReviewBundle(
+          previewJpg: warpedBaseJpg,
+          thumbnails: {for (final f in filterOrder) f: warpedBaseJpg},
+        );
+      }
+      final fp = FilterParams.fromJson(filterJson);
+      final previewImg =
+          fp.filter == DocumentFilter.original && fp.quarterTurns % 4 == 0
+              ? decoded
+              : ImageFilters.apply(decoded, fp);
+      final previewJpg = identical(previewImg, decoded)
+          ? warpedBaseJpg
+          : Uint8List.fromList(img.encodeJpg(previewImg, quality: 90));
+
+      final thumbBase = _makeThumbnail(decoded, thumbMaxDim);
+      final thumbs = <DocumentFilter, Uint8List>{};
+      for (final name in filterNames) {
+        final f = DocumentFilter.values.firstWhere((e) => e.name == name);
+        final rendered = ImageFilters.apply(
+          thumbBase,
+          FilterParams(filter: f, quarterTurns: fp.quarterTurns),
+        );
+        thumbs[f] = Uint8List.fromList(img.encodeJpg(rendered, quality: 76));
+      }
+      return EnhancedReviewBundle(previewJpg: previewJpg, thumbnails: thumbs);
+    });
   }
 
   /// Decodes a captured page **once** in a background isolate and returns:
@@ -94,7 +245,7 @@ class ImagePipeline {
     required List<DocumentFilter> filterOrder,
     QuadPoints? fallbackQuad,
     bool autoDetectQuad = false,
-    int previewMaxDim = 1600,
+    int previewMaxDim = 2000,
     int thumbMaxDim = 160,
   }) async {
     if (initialParams.brightness.abs() < 0.01 &&
@@ -171,14 +322,14 @@ class ImagePipeline {
       final fp = FilterParams.fromJson(filterJson);
       final baseJpg = quad.isFullFrame && math.max(decoded.width, decoded.height) <= previewMaxDim
           ? originalBytes
-          : Uint8List.fromList(img.encodeJpg(base, quality: 88));
+          : Uint8List.fromList(img.encodeJpg(base, quality: 90));
 
       final previewImg = fp.filter == DocumentFilter.original && fp.quarterTurns % 4 == 0
           ? base
           : ImageFilters.apply(base, fp);
       final previewJpg = identical(previewImg, base)
           ? baseJpg
-          : Uint8List.fromList(img.encodeJpg(previewImg, quality: 88));
+          : Uint8List.fromList(img.encodeJpg(previewImg, quality: 90));
 
       final thumbBase = _makeThumbnail(base, thumbMaxDim);
       final thumbs = <DocumentFilter, Uint8List>{};
@@ -207,9 +358,9 @@ class ImagePipeline {
     required FilterParams filterParams,
     PageAnnotations annotations = const PageAnnotations(),
     Map<String, Uint8List> signaturePngBytes = const {},
-    int maxOutputDim = 2200,
+    int maxOutputDim = 2400,
     double? forcedAspectRatio,
-    int jpegQuality = 90,
+    int jpegQuality = 92,
   }) {
     final quadJson = cropQuad.toJson();
     final filterJson = filterParams.toJson();
@@ -262,7 +413,7 @@ class ImagePipeline {
     required Uint8List croppedBaseBytes,
     required FilterParams filterParams,
     int maxDim = AppConstants.previewMaxDim,
-    int jpegQuality = 88,
+    int jpegQuality = 90,
   }) async {
     if (filterParams.brightness.abs() < 0.01 &&
         filterParams.contrast.abs() < 0.01 &&

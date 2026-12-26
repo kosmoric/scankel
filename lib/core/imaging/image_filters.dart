@@ -305,10 +305,10 @@ class ImageFilters {
       }
     }
 
-    // 2. Adaptive local white-point calibration (~120px 85th-percentile proxy).
-    final wpScale = math.min(1.0, 120.0 / maxSide);
-    final wgW = math.max(12, (w * wpScale).round());
-    final wgH = math.max(12, (h * wpScale).round());
+    // 2. Smooth, halo-free local white-paper calibration (~80px 85th-percentile proxy).
+    final wpScale = math.min(1.0, 80.0 / maxSide);
+    final wgW = math.max(10, (w * wpScale).round());
+    final wgH = math.max(10, (h * wpScale).round());
     final wpN = wgW * wgH;
     final wpGrid = Float32List(wpN);
     final samples = Float32List(25);
@@ -333,14 +333,24 @@ class ImageFilters {
         if (cnt > 0) {
           final sub = samples.sublist(0, cnt)..sort();
           wpGrid[gy * wgW + gx] =
-              sub[((cnt - 1) * 0.85).round().clamp(0, cnt - 1)].clamp(0.25, 1.2);
+              sub[((cnt - 1) * 0.85).round().clamp(0, cnt - 1)].clamp(0.35, 1.15);
         } else {
           wpGrid[gy * wgW + gx] = 1.0;
         }
       }
     }
+    final wpSorted = Float32List.fromList(wpGrid)..sort();
+    final wpGlobal = math.max(0.60, wpSorted[(wpN * 0.82).floor().clamp(0, wpN - 1)]);
+
+    // Clamp non-paper cells (dark photos / colored headers) toward wpGlobal BEFORE blurring.
+    for (int i = 0; i < wpN; i++) {
+      if (wpGrid[i] < wpGlobal * 0.76) {
+        wpGrid[i] = wpGlobal * 0.88 + wpGrid[i] * 0.12;
+      }
+    }
+
     final wpTmp = Float32List(wpN);
-    for (int pass = 0; pass < 2; pass++) {
+    for (int pass = 0; pass < 3; pass++) {
       for (int y = 0; y < wgH; y++) {
         final row = y * wgW;
         for (int x = 0; x < wgW; x++) {
@@ -361,24 +371,22 @@ class ImageFilters {
         }
       }
     }
-    final wpSorted = Float32List.fromList(wpGrid)..sort();
-    final wpGlobal = math.max(0.55, wpSorted[(wpN * 0.82).floor().clamp(0, wpN - 1)]);
 
-    // 3. Chroma-aware dual-curve tone mapping (spotless #FFFFFF + jet-black ink + rich colors).
+    // 3. Gentle anti-alias-preserving dual-curve tone mapping:
+    //    - Neutral text & paper: blackPt=0.14, whiteSnap=0.89, gamma=1.38
+    //    - Colored graphics/headers: blackPt=0.06, whitePt=0.98, gamma=1.08, sat=1.08
     final neutralLut = Float32List(512);
     final colorLut = Float32List(512);
     for (int i = 0; i < 512; i++) {
       final lum = (i / 511.0) * 1.2;
-      if (lum >= 0.83) {
+      if (lum >= 0.89) {
         neutralLut[i] = 1.0;
       } else {
-        final t = ((lum - 0.28) / 0.55).clamp(0.0, 1.0);
-        final g = math.pow(t, 1.85).toDouble();
-        final s = t * t * (3.0 - 2.0 * t);
-        neutralLut[i] = (g * 0.65 + s * 0.35).clamp(0.0, 1.0);
+        final t = ((lum - 0.14) / (0.89 - 0.14)).clamp(0.0, 1.0);
+        neutralLut[i] = math.pow(t, 1.38).toDouble().clamp(0.0, 1.0);
       }
-      final ct = ((lum - 0.10) / (0.96 - 0.10)).clamp(0.0, 1.0);
-      colorLut[i] = math.pow(ct, 1.15).toDouble().clamp(0.0, 1.0);
+      final ct = ((lum - 0.06) / (0.98 - 0.06)).clamp(0.0, 1.0);
+      colorLut[i] = math.pow(ct, 1.08).toDouble().clamp(0.0, 1.0);
     }
 
     final outRgb = Uint8List(w * h * 3);
@@ -389,19 +397,27 @@ class ImageFilters {
       for (int x = 0; x < w; x++) {
         final u = x * invW;
         final lw = _sampleBilinear(wpGrid, wgW, wgH, u, v);
-        final guard = ((lw / wpGlobal - 0.45) / 0.35).clamp(0.30, 1.0);
-        final effW = math.max(0.35, wpGlobal * (1.0 - guard) + lw * guard);
+        final effW = math.max(wpGlobal * 0.78, wpGlobal * 0.25 + lw * 0.75);
 
-        final nr = (normR[pIdx] / effW).clamp(0.0, 1.2);
-        final ng = (normG[pIdx] / effW).clamp(0.0, 1.2);
-        final nb = (normB[pIdx] / effW).clamp(0.0, 1.2);
+        final r0 = normR[pIdx];
+        final g0 = normG[pIdx];
+        final b0 = normB[pIdx];
         pIdx++;
+        final rawMax = r0 > g0 ? (r0 > b0 ? r0 : b0) : (g0 > b0 ? g0 : b0);
+        final rawMin = r0 < g0 ? (r0 < b0 ? r0 : b0) : (g0 < b0 ? g0 : b0);
+        final rawChroma = rawMax - rawMin;
+        final cw = ((rawChroma - 0.07) / 0.11).clamp(0.0, 1.0);
+
+        final whiteDiv =
+            effW * (1.0 - cw * 0.45) + math.max(0.88, wpGlobal) * (cw * 0.45);
+        final nr = (r0 / whiteDiv).clamp(0.0, 1.2);
+        final ng = (g0 / whiteDiv).clamp(0.0, 1.2);
+        final nb = (b0 / whiteDiv).clamp(0.0, 1.2);
 
         final lum = 0.299 * nr + 0.587 * ng + 0.114 * nb;
         final maxC = nr > ng ? (nr > nb ? nr : nb) : (ng > nb ? ng : nb);
         final minC = nr < ng ? (nr < nb ? nr : nb) : (ng < nb ? ng : nb);
         final chroma = maxC - minC;
-        final cw = ((chroma - 0.08) / 0.12).clamp(0.0, 1.0);
         final li = ((lum / 1.2) * 511.0).toInt().clamp(0, 511);
 
         final nLum = neutralLut[li];
@@ -409,9 +425,9 @@ class ImageFilters {
         var nR = (nr * nSc).clamp(0.0, 1.0);
         var nG = (ng * nSc).clamp(0.0, 1.0);
         var nB = (nb * nSc).clamp(0.0, 1.0);
-        if (lum > 0.78 && chroma < 0.09) {
-          final desat = (((lum - 0.78) / 0.08).clamp(0.0, 1.0) *
-                  ((0.09 - chroma) / 0.09).clamp(0.0, 1.0))
+        if (lum > 0.84 && chroma < 0.08) {
+          final desat = (((lum - 0.84) / 0.06).clamp(0.0, 1.0) *
+                  ((0.08 - chroma) / 0.08).clamp(0.0, 1.0))
               .clamp(0.0, 1.0);
           nR = nR * (1.0 - desat) + nLum * desat;
           nG = nG * (1.0 - desat) + nLum * desat;
@@ -428,9 +444,9 @@ class ImageFilters {
           final cgRaw = (ng * cSc).clamp(0.0, 1.0);
           final cbRaw = (nb * cSc).clamp(0.0, 1.0);
           final cm = 0.299 * crRaw + 0.587 * cgRaw + 0.114 * cbRaw;
-          final cR = (cm + (crRaw - cm) * 1.22).clamp(0.0, 1.0);
-          final cG = (cm + (cgRaw - cm) * 1.22).clamp(0.0, 1.0);
-          final cB = (cm + (cbRaw - cm) * 1.22).clamp(0.0, 1.0);
+          final cR = (cm + (crRaw - cm) * 1.08).clamp(0.0, 1.0);
+          final cG = (cm + (cgRaw - cm) * 1.08).clamp(0.0, 1.0);
+          final cB = (cm + (cbRaw - cm) * 1.08).clamp(0.0, 1.0);
           rOut = nR * (1.0 - cw) + cR * cw;
           gOut = nG * (1.0 - cw) + cG * cw;
           bOut = nB * (1.0 - cw) + cB * cw;
@@ -443,8 +459,8 @@ class ImageFilters {
       }
     }
 
-    // 4. Separable 5-tap Gaussian ([1, 4, 6, 4, 1] / 16) thresholded unsharp mask.
-    final sharp = _applyUnsharpMask5x5Rgb(outRgb, w, h, amount: 0.85, threshold: 5);
+    // 4. Subtle separable 5-tap Gaussian ([1, 4, 6, 4, 1] / 16) thresholded unsharp mask.
+    final sharp = _applyUnsharpMask5x5Rgb(outRgb, w, h, amount: 0.42, threshold: 6);
     return _rgbBytesToImage(sharp, w, h);
   }
 

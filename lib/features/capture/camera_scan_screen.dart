@@ -111,19 +111,44 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
         orElse: () => _cameras.first,
       );
 
-      final ctrl = CameraController(
-        chosen,
+      const presets = [
+        ResolutionPreset.max,
+        ResolutionPreset.ultraHigh,
+        ResolutionPreset.veryHigh,
         ResolutionPreset.high,
-        enableAudio: false,
-        imageFormatGroup: Platform.isAndroid
-            ? ImageFormatGroup.yuv420
-            : ImageFormatGroup.bgra8888,
-      );
+      ];
+      CameraController? ctrl;
+      Object? lastErr;
+      for (final preset in presets) {
+        final candidate = CameraController(
+          chosen,
+          preset,
+          enableAudio: false,
+          imageFormatGroup: Platform.isAndroid
+              ? ImageFormatGroup.yuv420
+              : ImageFormatGroup.bgra8888,
+        );
+        try {
+          await candidate.initialize();
+          ctrl = candidate;
+          break;
+        } catch (e) {
+          lastErr = e;
+          try {
+            await candidate.dispose();
+          } catch (_) {}
+        }
+      }
+      if (ctrl == null) {
+        throw lastErr ?? StateError('Failed to initialize camera.');
+      }
 
-      await ctrl.initialize();
       if (Platform.isAndroid) {
         try {
           await ctrl.setFocusMode(FocusMode.auto);
+        } catch (_) {}
+        try {
+          await ctrl.setExposureMode(ExposureMode.auto);
         } catch (_) {}
         try {
           await ctrl.setFlashMode(_flashMode);
@@ -191,7 +216,7 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
       ctrl.startImageStream((CameraImage frame) {
         if (_capturing || _analyzingFrame) return;
         final now = DateTime.now();
-        if (now.difference(_lastFrameTime).inMilliseconds < 110) return;
+        if (now.difference(_lastFrameTime).inMilliseconds < 140) return;
         if (_autoCapture &&
             now.difference(_lastAutoShot).inMilliseconds < 2200) {
           return;

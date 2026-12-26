@@ -50,6 +50,8 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
                 }
             }
             "detectCornersYuv" -> handleDetectCornersYuv(call, result)
+            "prepareWarpedBase" -> handlePrepareWarpedBase(call, result)
+            "enhanceReviewFromBase" -> handleEnhanceReviewFromBase(call, result)
             "prepareReviewBundle" -> handlePrepareReviewBundle(call, result)
             "filterImage" -> handleFilterImage(call, result)
             "renderAndSplitThumb" -> handleRenderAndSplitThumb(call, result)
@@ -101,6 +103,146 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
         }
     }
 
+    /**
+     * Stage 1 of Progressive Review (~60ms): decodes captured photo at >=3600px,
+     * resolves/snaps the 4-corner quad, perspective-warps to `previewMaxDim` (2000px),
+     * recycles the 12MP source immediately, and returns `warpedBaseJpg` (quality 90)
+     * so the UI displays the sharp cropped Original right away while GC-Net runs.
+     */
+    private fun handlePrepareWarpedBase(call: MethodCall, result: MethodChannel.Result) {
+        val bytes = call.argument<ByteArray>("bytes") ?: run {
+            result.error("ARG_ERROR", "Missing bytes", null)
+            return
+        }
+        val previewMaxDim = call.argument<Int>("previewMaxDim") ?: 2000
+        val autoDetectQuad = call.argument<Boolean>("autoDetectQuad") ?: false
+        val passedQuad = parseQuadArg(call, "quad")
+        val fallbackQuad = parseQuadArg(call, "fallbackQuad")
+
+        executor.execute {
+            try {
+                val t0 = System.currentTimeMillis()
+                val decodeCap = max(previewMaxDim * 2, 3600)
+                val upright = decodeUprightDownscaled(bytes, decodeCap)
+                    ?: throw IllegalArgumentException("Could not decode image bytes.")
+
+                var effectiveQuad: FloatArray? = null
+                var quadSource = "full"
+                if (passedQuad != null && !isFullFrameQuad(passedQuad)) {
+                    effectiveQuad = passedQuad
+                    quadSource = "passed"
+                } else if (autoDetectQuad) {
+                    val det = cornerDetector.detectFromBitmap(upright)
+                    Log.i("FastImageProcessor", "Auto quad found=${det.found} conf=${"%.3f".format(det.confidence)}")
+                    val hasValidFallback = fallbackQuad != null &&
+                        !isFullFrameQuad(fallbackQuad) &&
+                        DocCornerDetector.isValidGeometry(fallbackQuad)
+                    if (det.found && !isFullFrameQuad(det.quad) &&
+                        (det.confidence >= 0.65f || !hasValidFallback)
+                    ) {
+                        effectiveQuad = refineQuadToEdges(upright, det.quad)
+                        quadSource = "still_doccorner"
+                    } else if (hasValidFallback) {
+                        effectiveQuad = refineQuadToEdges(upright, fallbackQuad!!)
+                        quadSource = "live_fallback"
+                    }
+                } else if (fallbackQuad != null && !isFullFrameQuad(fallbackQuad) && DocCornerDetector.isValidGeometry(fallbackQuad)) {
+                    effectiveQuad = refineQuadToEdges(upright, fallbackQuad)
+                    quadSource = "live_fallback"
+                }
+                Log.i("FastImageProcessor", "prepareWarpedBase quadSource=$quadSource (${upright.width}x${upright.height})")
+
+                val warped = if (effectiveQuad != null) {
+                    warpQuadNative(upright, effectiveQuad, previewMaxDim)
+                } else {
+                    scaleDownIfNeeded(upright, previewMaxDim)
+                }
+                if (warped !== upright) upright.recycle()
+
+                val baseJpg = encodeJpeg(warped, 90)
+                warped.recycle()
+
+                val outQuad = if (effectiveQuad != null) {
+                    DoubleArray(8) { i -> effectiveQuad[i].toDouble() }
+                } else {
+                    doubleArrayOf(0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0)
+                }
+                Log.i("FastImageProcessor", "prepareWarpedBase done in ${System.currentTimeMillis() - t0} ms")
+                val payload = hashMapOf<String, Any>(
+                    "warpedBaseJpg" to baseJpg,
+                    "quad" to outQuad,
+                )
+                mainHandler.post { result.success(payload) }
+            } catch (e: Throwable) {
+                mainHandler.post { result.error("IMG_ERR", e.message ?: e.toString(), null) }
+            }
+        }
+    }
+
+    /**
+     * Stage 2 of Progressive Review: takes the already-cropped `warpedBaseJpg` (2000px),
+     * runs GC-Net Enhance (or selected filter) + builds the 5 filter strip thumbnails.
+     */
+    private fun handleEnhanceReviewFromBase(call: MethodCall, result: MethodChannel.Result) {
+        val baseBytes = call.argument<ByteArray>("warpedBaseJpg") ?: run {
+            result.error("ARG_ERROR", "Missing warpedBaseJpg", null)
+            return
+        }
+        val initialFilter = call.argument<String>("initialFilter") ?: "magicColor"
+        val quarterTurns = call.argument<Int>("quarterTurns") ?: 0
+        val previewMaxDim = call.argument<Int>("previewMaxDim") ?: 2000
+        val thumbMaxDim = call.argument<Int>("thumbMaxDim") ?: 160
+        @Suppress("UNCHECKED_CAST")
+        val filterOrder = (call.argument<List<String>>("filterOrder"))
+            ?: listOf("magicColor", "original", "shadowRemoval", "crispBw", "grayscale")
+
+        executor.execute {
+            try {
+                val t0 = System.currentTimeMillis()
+                val warped = decodeUprightDownscaled(baseBytes, previewMaxDim)
+                    ?: throw IllegalArgumentException("Could not decode warpedBaseJpg.")
+                val rotatedBase = if ((quarterTurns % 4 + 4) % 4 != 0) {
+                    rotateBitmap(warped, quarterTurns)
+                } else {
+                    warped
+                }
+
+                val previewBmp = if (initialFilter == "original" && rotatedBase === warped) {
+                    rotatedBase
+                } else {
+                    applyFilter(rotatedBase, initialFilter)
+                }
+                val previewJpg = if (previewBmp === warped && (quarterTurns % 4 + 4) % 4 == 0 && initialFilter == "original") {
+                    baseBytes
+                } else {
+                    encodeJpeg(previewBmp, 90)
+                }
+
+                val thumbBase = scaleDownIfNeeded(rotatedBase, thumbMaxDim)
+                val thumbs = HashMap<String, ByteArray>(filterOrder.size)
+                for (f in filterOrder) {
+                    val tb = applyFilter(thumbBase, f, allowAi = false)
+                    thumbs[f] = encodeJpeg(tb, 76)
+                    if (tb !== thumbBase) tb.recycle()
+                }
+
+                if (thumbBase !== rotatedBase && thumbBase !== warped) thumbBase.recycle()
+                if (previewBmp !== rotatedBase && previewBmp !== warped) previewBmp.recycle()
+                if (rotatedBase !== warped) rotatedBase.recycle()
+                warped.recycle()
+
+                Log.i("FastImageProcessor", "enhanceReviewFromBase done in ${System.currentTimeMillis() - t0} ms")
+                val payload = hashMapOf<String, Any>(
+                    "previewJpg" to previewJpg,
+                    "thumbnails" to thumbs,
+                )
+                mainHandler.post { result.success(payload) }
+            } catch (e: Throwable) {
+                mainHandler.post { result.error("IMG_ERR", e.message ?: e.toString(), null) }
+            }
+        }
+    }
+
     private fun handlePrepareReviewBundle(call: MethodCall, result: MethodChannel.Result) {
         val bytes = call.argument<ByteArray>("bytes") ?: run {
             result.error("ARG_ERROR", "Missing bytes", null)
@@ -108,7 +250,7 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
         }
         val initialFilter = call.argument<String>("initialFilter") ?: "magicColor"
         val quarterTurns = call.argument<Int>("quarterTurns") ?: 0
-        val previewMaxDim = call.argument<Int>("previewMaxDim") ?: 1080
+        val previewMaxDim = call.argument<Int>("previewMaxDim") ?: 2000
         val thumbMaxDim = call.argument<Int>("thumbMaxDim") ?: 160
         val autoDetectQuad = call.argument<Boolean>("autoDetectQuad") ?: false
         val passedQuad = parseQuadArg(call, "quad")
@@ -120,9 +262,9 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
         executor.execute {
             try {
                 val t0 = System.currentTimeMillis()
-                // Decode at higher resolution (>=2048px) BEFORE perspective crop so a book
-                // filling ~50% of the camera view still crops to a razor-sharp page!
-                val decodeCap = max(previewMaxDim * 2, 2048)
+                // Never downscale below 3600px BEFORE perspective crop so a 12MP photo
+                // preserves full sensor sharpness inside the cropped page!
+                val decodeCap = max(previewMaxDim * 2, 3600)
                 val upright = decodeUprightDownscaled(bytes, decodeCap)
                     ?: throw IllegalArgumentException("Could not decode image bytes.")
 
@@ -171,13 +313,13 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
                     warped
                 }
 
-                val baseJpg = encodeJpeg(warped, 88)
+                val baseJpg = encodeJpeg(warped, 90)
                 val previewBmp = if (initialFilter == "original" && rotatedBase === warped) {
                     rotatedBase
                 } else {
                     applyFilter(rotatedBase, initialFilter)
                 }
-                val previewJpg = if (previewBmp === warped) baseJpg else encodeJpeg(previewBmp, 88)
+                val previewJpg = if (previewBmp === warped) baseJpg else encodeJpeg(previewBmp, 90)
 
                 val thumbBase = scaleDownIfNeeded(rotatedBase, thumbMaxDim)
                 val thumbs = HashMap<String, ByteArray>(filterOrder.size)
@@ -266,36 +408,51 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
         }
         val filter = call.argument<String>("filter") ?: "magicColor"
         val quarterTurns = call.argument<Int>("quarterTurns") ?: 0
-        val maxDim = call.argument<Int>("maxDim") ?: 2200
-        val jpegQuality = call.argument<Int>("jpegQuality") ?: 90
+        val maxDim = call.argument<Int>("maxDim") ?: 2400
+        val jpegQuality = call.argument<Int>("jpegQuality") ?: 92
         val thumbMaxDim = call.argument<Int>("thumbMaxDim") ?: 360
         val passedQuad = parseQuadArg(call, "quad")
 
         executor.execute {
             try {
-                val base = decodeUprightDownscaled(bytes, maxDim)
+                // Decode at >=3600px BEFORE perspective crop so cropped pages preserve
+                // full 12MP camera sharpness, then recycle `upright` immediately.
+                val decodeCap = max(maxDim, 3600)
+                val upright = decodeUprightDownscaled(bytes, decodeCap)
                     ?: throw IllegalArgumentException("Could not decode image bytes.")
-                val origJpg = encodeJpeg(base, 90)
+                val origScaled = scaleDownIfNeeded(upright, maxDim)
+                val origJpg = encodeJpeg(origScaled, jpegQuality)
+                if (origScaled !== upright) origScaled.recycle()
+
                 val effectiveQuad = if (passedQuad != null && !isFullFrameQuad(passedQuad)) {
                     passedQuad
                 } else {
                     null
                 }
-                Log.i("FastImageProcessor", "renderAndSplitThumb quadSource=${if (effectiveQuad != null) "passed" else "full"}")
-                val warped = if (effectiveQuad != null) warpQuadNative(base, effectiveQuad, maxDim) else base
+                Log.i("FastImageProcessor", "renderAndSplitThumb quadSource=${if (effectiveQuad != null) "passed" else "full"} (${upright.width}x${upright.height})")
+                val warped = if (effectiveQuad != null) {
+                    warpQuadNative(upright, effectiveQuad, maxDim)
+                } else {
+                    scaleDownIfNeeded(upright, maxDim)
+                }
+                if (warped !== upright) upright.recycle()
+
                 val rotated = if ((quarterTurns % 4 + 4) % 4 != 0) rotateBitmap(warped, quarterTurns) else warped
                 val filtered = applyFilter(rotated, filter)
-                val procJpg = if (filtered === base) origJpg else encodeJpeg(filtered, jpegQuality)
+                val procJpg = if (filtered === warped && effectiveQuad == null && (quarterTurns % 4 + 4) % 4 == 0 && filter == "original") {
+                    origJpg
+                } else {
+                    encodeJpeg(filtered, jpegQuality)
+                }
                 val thumbBmp = scaleDownIfNeeded(filtered, thumbMaxDim)
-                val thumbJpg = encodeJpeg(thumbBmp, 78)
+                val thumbJpg = encodeJpeg(thumbBmp, 80)
                 val w = filtered.width
                 val h = filtered.height
 
-                if (thumbBmp !== filtered && thumbBmp !== rotated && thumbBmp !== warped && thumbBmp !== base) thumbBmp.recycle()
-                if (filtered !== rotated && filtered !== warped && filtered !== base) filtered.recycle()
-                if (rotated !== warped && rotated !== base) rotated.recycle()
-                if (warped !== base) warped.recycle()
-                base.recycle()
+                if (thumbBmp !== filtered && thumbBmp !== rotated && thumbBmp !== warped) thumbBmp.recycle()
+                if (filtered !== rotated && filtered !== warped) filtered.recycle()
+                if (rotated !== warped) rotated.recycle()
+                warped.recycle()
 
                 val payload = hashMapOf<String, Any>(
                     "originalJpg" to origJpg,
