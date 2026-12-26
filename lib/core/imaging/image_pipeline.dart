@@ -124,6 +124,10 @@ class ImagePipeline {
     }
 
     final quadJson = cropQuad.toJson();
+    final fallbackQuadJson =
+        (fallbackQuad != null && !fallbackQuad.isFullFrame)
+            ? fallbackQuad.toJson()
+            : null;
     final filterJson = initialParams.toJson();
     final filterNames = filterOrder.map((f) => f.name).toList();
 
@@ -138,7 +142,17 @@ class ImagePipeline {
       }
 
       var base = img.bakeOrientation(decoded);
-      final quad = QuadPoints.fromJson(quadJson);
+      var quad = QuadPoints.fromJson(quadJson);
+      if (quad.isFullFrame) {
+        if (fallbackQuadJson != null) {
+          quad = QuadPoints.fromJson(fallbackQuadJson);
+        } else if (autoDetectQuad) {
+          final det = EdgeDetector.detectFromImage(base);
+          if (det.foundDocument && !det.quad.isFullFrame) {
+            quad = det.quad;
+          }
+        }
+      }
       if (!quad.isFullFrame) {
         base = PerspectiveTransformer.warpQuad(
           base,
@@ -157,7 +171,7 @@ class ImagePipeline {
       final fp = FilterParams.fromJson(filterJson);
       final baseJpg = quad.isFullFrame && math.max(decoded.width, decoded.height) <= previewMaxDim
           ? originalBytes
-          : Uint8List.fromList(img.encodeJpg(base, quality: 84));
+          : Uint8List.fromList(img.encodeJpg(base, quality: 88));
 
       final previewImg = fp.filter == DocumentFilter.original && fp.quarterTurns % 4 == 0
           ? base
@@ -181,6 +195,7 @@ class ImagePipeline {
         warpedBaseJpg: baseJpg,
         previewJpg: previewJpg,
         thumbnails: thumbs,
+        detectedQuad: quad,
       );
     });
   }

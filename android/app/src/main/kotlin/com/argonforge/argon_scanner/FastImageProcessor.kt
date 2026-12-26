@@ -111,10 +111,8 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
         val previewMaxDim = call.argument<Int>("previewMaxDim") ?: 1080
         val thumbMaxDim = call.argument<Int>("thumbMaxDim") ?: 160
         val autoDetectQuad = call.argument<Boolean>("autoDetectQuad") ?: false
-        val passedQuad = call.argument<DoubleArray>("quad")
-            ?: (call.argument<List<Double>>("quad")?.toDoubleArray())
-        val fallbackQuad = call.argument<DoubleArray>("fallbackQuad")
-            ?: (call.argument<List<Double>>("fallbackQuad")?.toDoubleArray())
+        val passedQuad = parseQuadArg(call, "quad")
+        val fallbackQuad = parseQuadArg(call, "fallbackQuad")
         @Suppress("UNCHECKED_CAST")
         val filterOrder = (call.argument<List<String>>("filterOrder"))
             ?: listOf("magicColor", "original", "shadowRemoval", "crispBw", "grayscale")
@@ -128,26 +126,36 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
                 val upright = decodeUprightDownscaled(bytes, decodeCap)
                     ?: throw IllegalArgumentException("Could not decode image bytes.")
 
-                // Resolve crop quad: explicit manual quad > high-res DocCornerNet (>=0.65)
-                // > live preview fallback quad > full frame. Apply edge-snap refinement
-                // on automatically detected/fallback quads.
+                // Resolve crop quad in strict priority order:
+                // 1) Explicit non-full `quad` if passed (e.g., manual crop from CropScreen)
+                // 2) High-res DocCornerNet on the upright bitmap (with edge-snap refinement)
+                // 3) Live preview `fallbackQuad` (with edge-snap refinement) if still missed
+                // 4) Full frame
                 var effectiveQuad: FloatArray? = null
-                if (passedQuad != null && passedQuad.size == 8) {
-                    val f = FloatArray(8) { i -> passedQuad[i].toFloat() }
-                    if (!isFullFrameQuad(f)) effectiveQuad = f
+                var quadSource = "full"
+                if (passedQuad != null && !isFullFrameQuad(passedQuad)) {
+                    effectiveQuad = passedQuad
+                    quadSource = "passed"
                 } else if (autoDetectQuad) {
                     val det = cornerDetector.detectFromBitmap(upright)
                     Log.i("FastImageProcessor", "Auto quad found=${det.found} conf=${"%.3f".format(det.confidence)}")
-                    if (det.found && det.confidence >= 0.65f && !isFullFrameQuad(det.quad)) {
+                    val hasValidFallback = fallbackQuad != null &&
+                        !isFullFrameQuad(fallbackQuad) &&
+                        DocCornerDetector.isValidGeometry(fallbackQuad)
+                    if (det.found && !isFullFrameQuad(det.quad) &&
+                        (det.confidence >= 0.65f || !hasValidFallback)
+                    ) {
                         effectiveQuad = refineQuadToEdges(upright, det.quad)
-                    } else if (fallbackQuad != null && fallbackQuad.size == 8) {
-                        val fb = FloatArray(8) { i -> fallbackQuad[i].toFloat() }
-                        if (!isFullFrameQuad(fb) && DocCornerDetector.isValidGeometry(fb)) {
-                            Log.i("FastImageProcessor", "Using live fallback quad with edge-snap")
-                            effectiveQuad = refineQuadToEdges(upright, fb)
-                        }
+                        quadSource = "still_doccorner"
+                    } else if (hasValidFallback) {
+                        effectiveQuad = refineQuadToEdges(upright, fallbackQuad!!)
+                        quadSource = "live_fallback"
                     }
+                } else if (fallbackQuad != null && !isFullFrameQuad(fallbackQuad) && DocCornerDetector.isValidGeometry(fallbackQuad)) {
+                    effectiveQuad = refineQuadToEdges(upright, fallbackQuad)
+                    quadSource = "live_fallback"
                 }
+                Log.i("FastImageProcessor", "prepareReviewBundle quadSource=$quadSource")
 
                 val warpedRaw = if (effectiveQuad != null) {
                     warpQuadNative(upright, effectiveQuad, previewMaxDim)
@@ -261,20 +269,19 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
         val maxDim = call.argument<Int>("maxDim") ?: 2200
         val jpegQuality = call.argument<Int>("jpegQuality") ?: 90
         val thumbMaxDim = call.argument<Int>("thumbMaxDim") ?: 360
-        val passedQuad = call.argument<DoubleArray>("quad")
-            ?: (call.argument<List<Double>>("quad")?.toDoubleArray())
+        val passedQuad = parseQuadArg(call, "quad")
 
         executor.execute {
             try {
                 val base = decodeUprightDownscaled(bytes, maxDim)
                     ?: throw IllegalArgumentException("Could not decode image bytes.")
                 val origJpg = encodeJpeg(base, 90)
-                val effectiveQuad = if (passedQuad != null && passedQuad.size == 8) {
-                    val f = FloatArray(8) { i -> passedQuad[i].toFloat() }
-                    if (!isFullFrameQuad(f)) f else null
+                val effectiveQuad = if (passedQuad != null && !isFullFrameQuad(passedQuad)) {
+                    passedQuad
                 } else {
                     null
                 }
+                Log.i("FastImageProcessor", "renderAndSplitThumb quadSource=${if (effectiveQuad != null) "passed" else "full"}")
                 val warped = if (effectiveQuad != null) warpQuadNative(base, effectiveQuad, maxDim) else base
                 val rotated = if ((quarterTurns % 4 + 4) % 4 != 0) rotateBitmap(warped, quarterTurns) else warped
                 val filtered = applyFilter(rotated, filter)
@@ -301,6 +308,29 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
             } catch (e: Throwable) {
                 mainHandler.post { result.error("IMG_ERR", e.message ?: e.toString(), null) }
             }
+        }
+    }
+
+    /**
+     * Safely parses an 8-element normalized quad argument from Flutter's StandardMessageCodec
+     * whether Dart passed a `Float64List` (`DoubleArray`), `Float32List` (`FloatArray`),
+     * or `List<double>` (`ArrayList<Double>`), without risking a `ClassCastException`.
+     */
+    private fun parseQuadArg(call: MethodCall, key: String): FloatArray? {
+        val raw = call.argument<Any?>(key) ?: return null
+        return when (raw) {
+            is DoubleArray -> if (raw.size == 8) FloatArray(8) { raw[it].toFloat() } else null
+            is FloatArray -> if (raw.size == 8) raw.copyOf() else null
+            is List<*> -> {
+                if (raw.size != 8) return null
+                val out = FloatArray(8)
+                for (i in 0 until 8) {
+                    val v = raw[i] as? Number ?: return null
+                    out[i] = v.toFloat()
+                }
+                out
+            }
+            else -> null
         }
     }
 

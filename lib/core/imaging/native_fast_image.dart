@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../models/document_model.dart';
 import '../models/filter_params.dart';
@@ -52,7 +52,8 @@ class NativeFastImage {
     if (!isSupported) return false;
     try {
       return (await _channel.invokeMethod<bool>('warmupDetector')) ?? false;
-    } catch (_) {
+    } catch (e) {
+      debugPrint('NativeFastImage.warmupDetector failed: $e');
       return false;
     }
   }
@@ -94,7 +95,8 @@ class NativeFastImage {
         confidence: conf,
         foundDocument: found,
       );
-    } catch (_) {
+    } catch (e) {
+      debugPrint('NativeFastImage.detectCornersYuv failed: $e');
       return null;
     }
   }
@@ -144,7 +146,8 @@ class NativeFastImage {
         thumbnails: thumbs,
         detectedQuad: _parseQuad(res['quad']) ?? quad ?? QuadPoints.full,
       );
-    } catch (_) {
+    } catch (e) {
+      debugPrint('NativeFastImage.prepareReviewBundle failed: $e');
       return null;
     }
   }
@@ -165,7 +168,8 @@ class NativeFastImage {
         'maxDim': maxDim,
         'jpegQuality': jpegQuality,
       });
-    } catch (_) {
+    } catch (e) {
+      debugPrint('NativeFastImage.filterImage failed: $e');
       return null;
     }
   }
@@ -182,7 +186,8 @@ class NativeFastImage {
         'maxDim': maxDim,
         'jpegQuality': jpegQuality,
       });
-    } catch (_) {
+    } catch (e) {
+      debugPrint('NativeFastImage.normalizeImage failed: $e');
       return null;
     }
   }
@@ -226,12 +231,13 @@ class NativeFastImage {
         width: w,
         height: h,
       );
-    } catch (_) {
+    } catch (e) {
+      debugPrint('NativeFastImage.renderAndSplitThumb failed: $e');
       return null;
     }
   }
 
-  static List<double> _quadToList(QuadPoints q) => [
+  static Float64List _quadToList(QuadPoints q) => Float64List.fromList([
         q.topLeft.x,
         q.topLeft.y,
         q.topRight.x,
@@ -240,7 +246,7 @@ class NativeFastImage {
         q.bottomRight.y,
         q.bottomLeft.x,
         q.bottomLeft.y,
-      ];
+      ]);
 
   static QuadPoints? _parseQuad(Object? raw) {
     if (raw is Float64List && raw.length == 8) {
