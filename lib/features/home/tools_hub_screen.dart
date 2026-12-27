@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:printing/printing.dart';
@@ -58,73 +59,139 @@ class ToolsHubScreen extends StatefulWidget {
 }
 
 class _ToolsHubScreenState extends State<ToolsHubScreen> {
+  static const double _listTopPadding = 14.0;
+
   final ScrollController _scrollCtrl = ScrollController();
   final TextEditingController _searchCtrl = TextEditingController();
+  final GlobalKey _scrollViewportKey = GlobalKey();
   final List<GlobalKey> _sectionKeys = List.generate(5, (_) => GlobalKey());
   final GlobalKey _tabStackKey = GlobalKey();
   final List<GlobalKey> _tabItemKeys = List.generate(5, (_) => GlobalKey());
 
-  int _activeTab = 0;
+  int _activeCategory = 0;
   bool _searching = false;
-  bool _programmaticScroll = false;
+  bool _isProgrammaticScroll = false;
+  int _programmaticScrollToken = 0;
 
   @override
   void initState() {
     super.initState();
-    _scrollCtrl.addListener(_syncTabFromScroll);
+    _scrollCtrl.addListener(_syncCategoryFromScroll);
   }
 
   @override
   void dispose() {
-    _scrollCtrl.removeListener(_syncTabFromScroll);
+    _scrollCtrl.removeListener(_syncCategoryFromScroll);
     _scrollCtrl.dispose();
     _searchCtrl.dispose();
     super.dispose();
   }
 
-  void _syncTabFromScroll() {
-    if (_programmaticScroll || _searchCtrl.text.trim().isNotEmpty) return;
-    if (_scrollCtrl.hasClients &&
-        _scrollCtrl.position.maxScrollExtent > 0 &&
-        _scrollCtrl.position.pixels >=
-            _scrollCtrl.position.maxScrollExtent - 24) {
-      final last = _sectionKeys.length - 1;
-      if (_activeTab != last && mounted) setState(() => _activeTab = last);
+  void _ensureCategoryPillVisible(int idx) {
+    final tabCtx = _tabItemKeys[idx].currentContext;
+    if (tabCtx == null) return;
+    Scrollable.ensureVisible(
+      tabCtx,
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
+      alignment: 0.5,
+    );
+  }
+
+  double? _computeSectionOffset(int idx) {
+    if (!_scrollCtrl.hasClients) return null;
+    final maxExtent = _scrollCtrl.position.maxScrollExtent;
+    if (idx <= 0) return 0.0;
+
+    final sectionCtx = _sectionKeys[idx].currentContext;
+    final viewportCtx = _scrollViewportKey.currentContext;
+    if (sectionCtx == null || viewportCtx == null) return null;
+
+    final sectionBox = sectionCtx.findRenderObject() as RenderBox?;
+    final viewportBox = viewportCtx.findRenderObject() as RenderBox?;
+    if (sectionBox == null ||
+        viewportBox == null ||
+        !sectionBox.hasSize ||
+        !viewportBox.hasSize) {
+      return null;
+    }
+
+    final relativeTop =
+        sectionBox.localToGlobal(Offset.zero, ancestor: viewportBox).dy;
+    final sectionOffset = relativeTop + _scrollCtrl.offset - _listTopPadding;
+    if (idx == _sectionKeys.length - 1) {
+      return math.min(sectionOffset, maxExtent).clamp(0.0, maxExtent);
+    }
+    return sectionOffset.clamp(0.0, maxExtent);
+  }
+
+  void _syncCategoryFromScroll() {
+    if (_isProgrammaticScroll ||
+        _searchCtrl.text.trim().isNotEmpty ||
+        !_scrollCtrl.hasClients) {
       return;
     }
-    int closestIdx = 0;
-    double bestDist = double.infinity;
-    const anchorTop = 140.0;
-    for (int i = 0; i < _sectionKeys.length; i++) {
-      final ctx = _sectionKeys[i].currentContext;
-      if (ctx == null) continue;
-      final box = ctx.findRenderObject() as RenderBox?;
-      if (box == null || !box.hasSize) continue;
-      final top = box.localToGlobal(Offset.zero).dy;
-      final dist = (top - anchorTop).abs();
-      if (top <= anchorTop + 80 && dist < bestDist) {
-        bestDist = dist;
-        closestIdx = i;
+
+    final offset = _scrollCtrl.offset;
+    final maxExtent = _scrollCtrl.position.maxScrollExtent;
+
+    int nextCategory;
+    if (offset <= 8.0) {
+      nextCategory = 0;
+    } else if (maxExtent > 0 && offset >= maxExtent - 8.0) {
+      nextCategory = _sectionKeys.length - 1;
+    } else {
+      final viewportCtx = _scrollViewportKey.currentContext;
+      final viewportBox = viewportCtx?.findRenderObject() as RenderBox?;
+      if (viewportBox == null || !viewportBox.hasSize) return;
+
+      int closestIdx = _activeCategory;
+      double bestDist = double.infinity;
+      for (int i = 0; i < _sectionKeys.length; i++) {
+        final ctx = _sectionKeys[i].currentContext;
+        if (ctx == null) continue;
+        final box = ctx.findRenderObject() as RenderBox?;
+        if (box == null || !box.hasSize) continue;
+        final relativeTop =
+            box.localToGlobal(Offset.zero, ancestor: viewportBox).dy;
+        final dist = (relativeTop - _listTopPadding).abs();
+        if (dist < bestDist) {
+          bestDist = dist;
+          closestIdx = i;
+        }
       }
+      nextCategory = closestIdx;
     }
-    if (closestIdx != _activeTab && mounted) {
-      setState(() => _activeTab = closestIdx);
+
+    if (nextCategory != _activeCategory && mounted) {
+      setState(() => _activeCategory = nextCategory);
+      _ensureCategoryPillVisible(nextCategory);
     }
   }
 
-  Future<void> _jumpToTab(int idx) async {
-    setState(() => _activeTab = idx);
-    final ctx = _sectionKeys[idx].currentContext;
-    if (ctx == null) return;
-    _programmaticScroll = true;
-    await Scrollable.ensureVisible(
-      ctx,
-      duration: const Duration(milliseconds: 260),
-      curve: Curves.easeOutCubic,
-      alignment: 0.0,
-    );
-    await Future<void>.delayed(const Duration(milliseconds: 80));
-    _programmaticScroll = false;
+  Future<void> _jumpToCategory(int idx) async {
+    if (_activeCategory != idx) {
+      setState(() => _activeCategory = idx);
+    }
+    _ensureCategoryPillVisible(idx);
+    if (!_scrollCtrl.hasClients) return;
+
+    final target = _computeSectionOffset(idx);
+    if (target == null) return;
+
+    final token = ++_programmaticScrollToken;
+    _isProgrammaticScroll = true;
+    try {
+      await _scrollCtrl.animateTo(
+        target,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    } finally {
+      if (_programmaticScrollToken == token) {
+        _isProgrammaticScroll = false;
+      }
+    }
   }
 
   Future<void> _openPresetScan(DocumentFilter filter) async {
@@ -724,7 +791,7 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
                         LiquidSpringPill(
                           stackKey: _tabStackKey,
                           itemKeys: _tabItemKeys,
-                          selectedIndex: _activeTab,
+                          selectedIndex: _activeCategory,
                           axis: Axis.horizontal,
                           borderRadius: BorderRadius.circular(999),
                         ),
@@ -733,15 +800,17 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
                           children: List<Widget>.generate(
                             sections.length,
                             (idx) {
-                              final active = _activeTab == idx;
+                              final active = _activeCategory == idx;
                               return TactileScale(
                                 key: _tabItemKeys[idx],
                                 pressedScale: 0.95,
                                 child: GestureDetector(
+                                  key: ValueKey<String>(
+                                      'tools_category_tab_$idx'),
                                   behavior: HitTestBehavior.opaque,
                                   onTap: () {
                                     HapticFeedback.selectionClick();
-                                    _jumpToTab(idx);
+                                    _jumpToCategory(idx);
                                   },
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(
@@ -773,77 +842,83 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
               ),
             ),
           Expanded(
-            child: ListView.builder(
+            child: SingleChildScrollView(
+              key: _scrollViewportKey,
               controller: _scrollCtrl,
-              padding: const EdgeInsets.fromLTRB(14, 14, 14, 118),
-              itemCount: visibleSections.length,
-              itemBuilder: (_, sIdx) {
-                final section = visibleSections[sIdx];
-                final key = q.isEmpty ? _sectionKeys[sIdx] : null;
-                return Padding(
-                  key: key,
-                  padding: const EdgeInsets.only(bottom: 22),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(6, 0, 6, 12),
-                        child: Text(
-                          section.title,
-                          style: const TextStyle(
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      GridView.builder(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        gridDelegate:
-                            const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 4,
-                          mainAxisSpacing: 10,
-                          crossAxisSpacing: 4,
-                          childAspectRatio: 0.94,
-                        ),
-                        itemCount: section.items.length,
-                        itemBuilder: (_, iIdx) {
-                          final item = section.items[iIdx];
-                          return TactileScale(
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(12),
-                              onTap: item.onTap,
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.start,
-                                children: [
-                                  ToolIconCircle(
-                                    kind: item.kind,
-                                    circleSize: 44,
-                                    iconSize: 22,
-                                  ),
-                                  const SizedBox(height: 5),
-                                  Text(
-                                    item.label,
-                                    maxLines: 2,
-                                    textAlign: TextAlign.center,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 10.8,
-                                      fontWeight: FontWeight.w500,
-                                      height: 1.15,
-                                      color: cs.onSurface.withAlpha(235),
-                                    ),
-                                  ),
-                                ],
+              padding: const EdgeInsets.fromLTRB(14, _listTopPadding, 14, 118),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: List<Widget>.generate(
+                  visibleSections.length,
+                  (sIdx) {
+                    final section = visibleSections[sIdx];
+                    final key = q.isEmpty ? _sectionKeys[sIdx] : null;
+                    return Padding(
+                      key: key,
+                      padding: const EdgeInsets.only(bottom: 22),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(6, 0, 6, 12),
+                            child: Text(
+                              section.title,
+                              style: const TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
-                          );
-                        },
+                          ),
+                          GridView.builder(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            gridDelegate:
+                                const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 4,
+                              mainAxisSpacing: 10,
+                              crossAxisSpacing: 4,
+                              childAspectRatio: 0.94,
+                            ),
+                            itemCount: section.items.length,
+                            itemBuilder: (_, iIdx) {
+                              final item = section.items[iIdx];
+                              return TactileScale(
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(12),
+                                  onTap: item.onTap,
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.start,
+                                    children: [
+                                      ToolIconCircle(
+                                        kind: item.kind,
+                                        circleSize: 44,
+                                        iconSize: 22,
+                                      ),
+                                      const SizedBox(height: 5),
+                                      Text(
+                                        item.label,
+                                        maxLines: 2,
+                                        textAlign: TextAlign.center,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 10.8,
+                                          fontWeight: FontWeight.w500,
+                                          height: 1.15,
+                                          color: cs.onSurface.withAlpha(235),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                );
-              },
+                    );
+                  },
+                ),
+              ),
             ),
           ),
         ],
