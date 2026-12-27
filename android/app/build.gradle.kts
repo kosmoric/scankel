@@ -1,3 +1,4 @@
+import java.io.File
 import java.util.Properties
 
 plugins {
@@ -25,12 +26,14 @@ val releaseKeyAlias: String? =
 val releaseKeyPassword: String? =
     System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() }
         ?: keystoreProperties.getProperty("keyPassword")?.takeIf { it.isNotBlank() }
+val releaseKeystoreFile: File? = releaseKeystorePath?.let { path ->
+    file(path).takeIf { it.exists() } ?: rootProject.file(path).takeIf { it.exists() }
+}
 val hasReleaseSigning: Boolean =
-    !releaseKeystorePath.isNullOrBlank() &&
+    releaseKeystoreFile != null &&
         !releaseKeystorePassword.isNullOrBlank() &&
         !releaseKeyAlias.isNullOrBlank() &&
-        !releaseKeyPassword.isNullOrBlank() &&
-        file(releaseKeystorePath!!).exists()
+        !releaseKeyPassword.isNullOrBlank()
 
 android {
     namespace = "com.argonforge.argon_scanner"
@@ -69,7 +72,7 @@ android {
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {
-                storeFile = file(releaseKeystorePath!!)
+                storeFile = releaseKeystoreFile
                 storePassword = releaseKeystorePassword
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
