@@ -305,14 +305,31 @@ class _AnnotateScreenState extends State<AnnotateScreen> {
                                               decoration: isSel
                                                   ? BoxDecoration(
                                                       border: Border.all(
-                                                        color: Colors.black87,
-                                                        width: 1.5,
+                                                        color: Colors.white,
+                                                        width: 2.0,
                                                       ),
+                                                      boxShadow: const [
+                                                        BoxShadow(
+                                                          color: Colors.black87,
+                                                          blurRadius: 0,
+                                                          spreadRadius: 1.0,
+                                                        ),
+                                                      ],
                                                     )
                                                   : null,
-                                              child: Image.file(
-                                                sigFile,
-                                                fit: BoxFit.contain,
+                                              child: Container(
+                                                decoration: isSel
+                                                    ? BoxDecoration(
+                                                        border: Border.all(
+                                                          color: Colors.black87,
+                                                          width: 1.2,
+                                                        ),
+                                                      )
+                                                    : null,
+                                                child: Image.file(
+                                                  sigFile,
+                                                  fit: BoxFit.contain,
+                                                ),
                                               ),
                                             ),
                                           ),

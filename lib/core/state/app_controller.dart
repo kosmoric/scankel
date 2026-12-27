@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:printing/printing.dart';
 import '../constants/app_constants.dart';
 import '../imaging/image_pipeline.dart';
 import '../imaging/native_fast_image.dart';
@@ -9,7 +11,6 @@ import '../models/document_model.dart';
 import '../models/filter_params.dart';
 import '../models/signature_model.dart';
 import '../ocr/ocr_service.dart';
-import '../pdf/pdf_tools.dart';
 import '../storage/local_paths.dart';
 import '../storage/local_repository.dart';
 
@@ -36,7 +37,8 @@ class AppController extends ChangeNotifier {
   String get searchQuery => _searchQuery;
   int get storageBytes => _storageBytes;
 
-  Locale get resolvedLocale => Locale(settings.localeCode);
+  Locale? get resolvedLocale =>
+      settings.localeCode == 'system' ? null : Locale(settings.localeCode);
 
   List<ScannedDocument> get documents => repository.queryDocuments(
         trashedOnly: false,
@@ -69,6 +71,24 @@ class AppController extends ChangeNotifier {
   Future<void> refreshStorageUsage() async {
     _storageBytes = await repository.calculateStorageBytes();
     notifyListeners();
+  }
+
+  /// Safely clears ephemeral `temp/`, `exports/`, and app OS cache files
+  /// without ever touching user documents, folders, signatures, or OCR packs.
+  Future<int> clearCache({bool includeOsTemp = true}) async {
+    final extraDirs = <Directory>[];
+    if (includeOsTemp) {
+      try {
+        final osTemp = await getTemporaryDirectory();
+        // Guard against system-wide desktop temp dirs — only sweep app-scoped cache dirs.
+        if (Platform.isAndroid || Platform.isIOS) {
+          extraDirs.add(osTemp);
+        }
+      } catch (_) {}
+    }
+    final freed = await repository.clearCache(extraTempDirs: extraDirs);
+    await refreshStorageUsage();
+    return freed;
   }
 
   void setActiveFolder(String? folderId) {
@@ -264,7 +284,8 @@ class AppController extends ChangeNotifier {
     return created;
   }
 
-  /// Imports an existing PDF file as editable scanned pages inside a new document.
+  /// Imports an existing PDF file as editable scanned pages inside a new document,
+  /// streaming one rasterized page at a time to avoid Android OOM on large PDFs.
   Future<ScannedDocument> importPdfAsDocument(
     File pdfFile, {
     String? title,
@@ -273,19 +294,18 @@ class AppController extends ChangeNotifier {
     late ScannedDocument created;
     await _runBusy('Importing PDF pages…', () async {
       final bytes = await pdfFile.readAsBytes();
-      final pagePngs = await PdfTools.renderPagesToPng(bytes, dpi: 180);
-      if (pagePngs.isEmpty) {
-        throw const FormatException('No pages found in PDF.');
-      }
-
       final pages = <ScannedPage>[];
-      for (final png in pagePngs) {
+      await for (final raster in Printing.raster(bytes, dpi: 180)) {
+        final png = await raster.toPng();
         pages.add(await _buildAndPersistPage(
           rawImageBytes: png,
           cropQuad: QuadPoints.full,
           filterParams: const FilterParams(filter: DocumentFilter.original),
           autoDetectEdges: false,
         ));
+      }
+      if (pages.isEmpty) {
+        throw const FormatException('No pages found in PDF.');
       }
 
       final fileBase = pdfFile.uri.pathSegments.isNotEmpty
@@ -310,15 +330,21 @@ class AppController extends ChangeNotifier {
   Future<void> addPagesToDocument(
     String docId,
     List<Uint8List> rawImages, {
+    List<QuadPoints?>? quads,
+    List<FilterParams?>? filters,
     bool autoDetectEdges = true,
   }) async {
     await _runBusy('Adding pages…', () async {
       final doc = repository.getDocument(docId);
       if (doc == null) return;
       final newPages = <ScannedPage>[];
-      for (final bytes in rawImages) {
+      for (int i = 0; i < rawImages.length; i++) {
+        final q = (quads != null && i < quads.length) ? quads[i] : null;
+        final f = (filters != null && i < filters.length) ? filters[i] : null;
         newPages.add(await _buildAndPersistPage(
-          rawImageBytes: bytes,
+          rawImageBytes: rawImages[i],
+          cropQuad: q,
+          filterParams: f,
           autoDetectEdges: autoDetectEdges,
         ));
       }

@@ -2,7 +2,6 @@
     <!-- Permissions for offline document scanning and local file import/export -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.FLASHLIGHT" />
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <!-- Strictly for optional user-triggered offline OCR language pack downloads (tessdata_fast); zero cloud OCR or telemetry -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission

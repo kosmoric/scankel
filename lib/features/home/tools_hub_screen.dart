@@ -42,6 +42,7 @@ class ToolsHubScreen extends StatefulWidget {
   final VoidCallback onImportPdf;
   final VoidCallback onExtractText;
   final VoidCallback? onImportFiles;
+  final VoidCallback? onBatchScan;
 
   const ToolsHubScreen({
     super.key,
@@ -51,6 +52,7 @@ class ToolsHubScreen extends StatefulWidget {
     required this.onImportPdf,
     required this.onExtractText,
     this.onImportFiles,
+    this.onBatchScan,
   });
 
   @override
@@ -196,11 +198,24 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
   Future<void> _openPresetScan(DocumentFilter filter) async {
     final picked = await ToolSourcePicker.pickSingleImage(context);
     if (picked == null || !mounted) return;
+    final reviewed = await Navigator.of(context).push<CaptureReviewResult>(
+      SmoothFadeSlideRoute<CaptureReviewResult>(
+        builder: (_) => CaptureReviewScreen(
+          pages: [picked.bytes],
+          initialQuads: const [QuadPoints.full],
+          initialFilter: filter,
+          autoDetectQuad: true,
+        ),
+      ),
+    );
+    if (reviewed == null || !mounted) return;
     final ctrl = context.read<AppController>();
     final doc = await ctrl.createDocumentFromImages(
-      images: [picked.bytes],
+      images: reviewed.originalPages,
+      quads: reviewed.quads,
+      filters: reviewed.filters,
       title: picked.title,
-      filters: [FilterParams(filter: filter)],
+      autoDetectEdges: false,
     );
     if (!mounted) return;
     Navigator.of(context).push(
@@ -211,6 +226,10 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
   }
 
   Future<void> _openBatchScan() async {
+    if (widget.onBatchScan != null) {
+      widget.onBatchScan!();
+      return;
+    }
     if (SmartScannerService.isSupportedPlatform) {
       final ctrl = context.read<AppController>();
       final outcome = await SmartScannerService.scan(
@@ -824,83 +843,103 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
               ),
             ),
           Expanded(
-            child: SingleChildScrollView(
-              key: _scrollViewportKey,
-              controller: _scrollCtrl,
-              padding: const EdgeInsets.fromLTRB(14, _listTopPadding, 14, 118),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: List<Widget>.generate(
-                  visibleSections.length,
-                  (sIdx) {
-                    final section = visibleSections[sIdx];
-                    final key = q.isEmpty ? _sectionKeys[sIdx] : null;
-                    return Padding(
-                      key: key,
-                      padding: const EdgeInsets.only(bottom: 22),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(6, 0, 6, 12),
-                            child: Text(
-                              section.title,
-                              style: const TextStyle(
-                                fontSize: 15.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          GridView.builder(
-                            shrinkWrap: true,
-                            physics: const NeverScrollableScrollPhysics(),
-                            gridDelegate:
-                                const SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: 4,
-                              mainAxisSpacing: 10,
-                              crossAxisSpacing: 4,
-                              childAspectRatio: 0.94,
-                            ),
-                            itemCount: section.items.length,
-                            itemBuilder: (_, iIdx) {
-                              final item = section.items[iIdx];
-                              return TactileScale(
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(12),
-                                  onTap: item.onTap,
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.start,
-                                    children: [
-                                      ToolIconCircle(
-                                        kind: item.kind,
-                                        circleSize: 44,
-                                        iconSize: 22,
-                                      ),
-                                      const SizedBox(height: 5),
-                                      Text(
-                                        item.label,
-                                        maxLines: 2,
-                                        textAlign: TextAlign.center,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 10.8,
-                                          fontWeight: FontWeight.w500,
-                                          height: 1.15,
-                                          color: cs.onSurface.withAlpha(235),
-                                        ),
-                                      ),
-                                    ],
+            child: Builder(
+              builder: (context) {
+                final media = MediaQuery.of(context);
+                final isWide = media.size.width >= 820;
+                final bottomPad =
+                    isWide ? 32.0 : 118.0 + media.padding.bottom;
+                final gridDelegate = isWide
+                    ? const SliverGridDelegateWithMaxCrossAxisExtent(
+                        maxCrossAxisExtent: 108,
+                        mainAxisExtent: 86,
+                        mainAxisSpacing: 10,
+                        crossAxisSpacing: 6,
+                      )
+                    : const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 4,
+                        mainAxisSpacing: 10,
+                        crossAxisSpacing: 4,
+                        childAspectRatio: 0.94,
+                      );
+
+                return SingleChildScrollView(
+                  key: _scrollViewportKey,
+                  controller: _scrollCtrl,
+                  padding: EdgeInsets.fromLTRB(
+                      14, _listTopPadding, 14, bottomPad),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: List<Widget>.generate(
+                      visibleSections.length,
+                      (sIdx) {
+                        final section = visibleSections[sIdx];
+                        final key = q.isEmpty ? _sectionKeys[sIdx] : null;
+                        return Padding(
+                          key: key,
+                          padding: const EdgeInsets.only(bottom: 22),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(6, 0, 6, 12),
+                                child: Text(
+                                  section.title,
+                                  style: const TextStyle(
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                              );
-                            },
+                              ),
+                              GridView.builder(
+                                shrinkWrap: true,
+                                physics: const NeverScrollableScrollPhysics(),
+                                gridDelegate: gridDelegate,
+                                itemCount: section.items.length,
+                                itemBuilder: (_, iIdx) {
+                                  final item = section.items[iIdx];
+                                  return TactileScale(
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(12),
+                                      onTap: item.onTap,
+                                      child: Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.start,
+                                        children: [
+                                          ToolIconCircle(
+                                            kind: item.kind,
+                                            circleSize: 44,
+                                            iconSize: 22,
+                                          ),
+                                          const SizedBox(height: 5),
+                                          Text(
+                                            item.label,
+                                            maxLines: 2,
+                                            textAlign: TextAlign.center,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 10.8,
+                                              fontWeight: FontWeight.w500,
+                                              height: 1.15,
+                                              color:
+                                                  cs.onSurface.withAlpha(235),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              ),
+                        );
+                      },
+                    ),
+                  ),
+                );
+              },
             ),
           ),
         ],

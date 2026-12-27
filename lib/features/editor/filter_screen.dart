@@ -52,6 +52,7 @@ class _FilterScreenState extends State<FilterScreen> {
   bool _applyToAll = false;
   Timer? _debounce;
   int _renderSeq = 0;
+  int _thumbSeq = 0;
 
   @override
   void initState() {
@@ -73,17 +74,19 @@ class _FilterScreenState extends State<FilterScreen> {
   }
 
   Future<void> _generateFilterThumbnails(Uint8List base) async {
+    final seq = ++_thumbSeq;
+    final turns = _params.quarterTurns;
     for (final filter in DocumentFilter.values) {
-      if (!mounted) return;
+      if (!mounted || seq != _thumbSeq) return;
       final thumb = await ImagePipeline.renderFilterPreview(
         croppedBaseBytes: base,
         filterParams: FilterParams(
           filter: filter,
-          quarterTurns: _params.quarterTurns,
+          quarterTurns: turns,
         ),
         maxDim: 160,
       );
-      if (!mounted) return;
+      if (!mounted || seq != _thumbSeq) return;
       setState(() => _filterThumbs[filter] = thumb);
     }
   }
@@ -190,9 +193,9 @@ class _FilterScreenState extends State<FilterScreen> {
                       ),
                     ),
                   if (_rendering)
-                    Positioned(
+                    PositionedDirectional(
                       top: 12,
-                      right: 12,
+                      end: 12,
                       child: Container(
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(

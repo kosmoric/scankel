@@ -7,6 +7,7 @@ import '../../core/l10n/app_localizations.dart';
 import '../../core/models/filter_params.dart';
 import '../../core/pdf/pdf_generator.dart';
 import '../../core/state/app_controller.dart';
+import '../../ui/widgets/empty_state.dart';
 import '../../ui/widgets/glass_surface.dart';
 import '../../ui/widgets/scankel_logo.dart';
 import '../editor/signature_pad_screen.dart';
@@ -233,19 +234,53 @@ class SettingsScreen extends StatelessWidget {
             _SectionHeader(l10n.localStorage, color: textMuted),
             Card(
               margin: EdgeInsets.zero,
-              child: ListTile(
-                leading: const Icon(Icons.storage_outlined),
-                title: Text(PdfGenerator.formatBytes(ctrl.storageBytes)),
-                subtitle: Text(
-                  ctrl.paths.root.path,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11.5, color: textMuted),
-                ),
-                trailing: IconButton(
-                  icon: const Icon(Icons.refresh),
-                  onPressed: ctrl.refreshStorageUsage,
-                ),
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.storage_outlined),
+                    title: Text(PdfGenerator.formatBytes(ctrl.storageBytes)),
+                    subtitle: Text(
+                      ctrl.paths.root.path,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11.5, color: textMuted),
+                    ),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.refresh),
+                      onPressed: ctrl.refreshStorageUsage,
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    key: const ValueKey<String>('settings_clear_cache_tile'),
+                    leading: const Icon(Icons.cleaning_services_outlined),
+                    title: Text(l10n.clearCache),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () async {
+                      final confirmed = await showConfirmDialog(
+                        context,
+                        title: l10n.clearCache,
+                        message: l10n.clearCacheConfirm,
+                        confirmLabel: l10n.clearCache,
+                        cancelLabel: l10n.cancel,
+                      );
+                      if (!confirmed || !context.mounted) return;
+                      final freed = await ctrl.clearCache();
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            freed > 0
+                                ? l10n.cacheCleared(
+                                    PdfGenerator.formatBytes(freed),
+                                  )
+                                : l10n.cacheAlreadyEmpty,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 20),

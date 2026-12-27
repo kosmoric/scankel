@@ -36,6 +36,15 @@ class ToolSource {
 class ToolSourcePicker {
   ToolSourcePicker._();
 
+  static const int streamSaveThresholdBytes = 15 * 1024 * 1024;
+
+  static Stream<Uint8List> _chunkBytes(Uint8List bytes, int chunkSize) async* {
+    for (int off = 0; off < bytes.length; off += chunkSize) {
+      final end = (off + chunkSize).clamp(0, bytes.length);
+      yield Uint8List.sublistView(bytes, off, end);
+    }
+  }
+
   static String sanitizeFileName(String name) {
     final cleaned = name.replaceAll(RegExp(r'[\\/:*?"<>|]+'), '_').trim();
     return cleaned.isEmpty ? 'Scankel' : cleaned;
@@ -364,13 +373,78 @@ class ToolSourcePicker {
     return Navigator.of(context).push<List<Uint8List>>(
       MaterialPageRoute(
         builder: (_) => CameraScanScreen(
+          singleShot: singleLimit == 1,
           initialAutoCapture: autoCap,
         ),
       ),
     );
   }
 
-  /// Saves a single file with native dialog or shares via OS Share Sheet.
+  /// Saves an on-disk [file] via native dialog (streaming directly from disk
+  /// without loading into RAM when `> 15 MB` and the platform supports
+  /// `FilePicker.saveFileFromStream`) or shares via OS Share Sheet.
+  static Future<bool> saveOrShareFile({
+    required BuildContext context,
+    required File file,
+    required String fileName,
+    required String ext,
+    required String mimeType,
+    required bool share,
+    String? shareText,
+  }) async {
+    final ctrl = context.read<AppController>();
+    final safeName =
+        '${sanitizeFileName(p.basenameWithoutExtension(fileName))}.$ext';
+
+    if (share) {
+      final outPath = p.join(ctrl.paths.exportsDir.path, safeName);
+      final File shareFile;
+      if (p.equals(file.path, outPath)) {
+        shareFile = file;
+      } else {
+        shareFile = await file.copy(outPath);
+      }
+      if (!context.mounted) return true;
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(shareFile.path)],
+          text: shareText ?? safeName,
+        ),
+      );
+      return true;
+    }
+
+    final fileLen = await file.length();
+    if (FilePicker.supportsSaveFileFromStream &&
+        fileLen > streamSaveThresholdBytes) {
+      final stream = file.openRead().map(
+            (chunk) => chunk is Uint8List ? chunk : Uint8List.fromList(chunk),
+          );
+      final uri = await FilePicker.saveFileFromStream(
+        dialogTitle: safeName,
+        fileName: safeName,
+        data: stream,
+        mimeType: mimeType,
+        windowsOptions: WindowsOptions(saveExtensions: [ext]),
+        linuxOptions: LinuxOptions(saveExtensions: [ext]),
+      );
+      return uri != null;
+    }
+
+    final bytes = await file.readAsBytes();
+    final uri = await FilePicker.saveFile(
+      dialogTitle: safeName,
+      fileName: safeName,
+      bytes: bytes,
+      mimeType: mimeType,
+      windowsOptions: WindowsOptions(saveExtensions: [ext]),
+      linuxOptions: LinuxOptions(saveExtensions: [ext]),
+    );
+    return uri != null;
+  }
+
+  /// Saves a single file with native dialog (chunked stream when `> 15 MB`)
+  /// or shares via OS Share Sheet.
   static Future<bool> saveOrShareBytes({
     required BuildContext context,
     required Uint8List bytes,
@@ -394,6 +468,19 @@ class ToolSourcePicker {
         ),
       );
       return true;
+    }
+
+    if (FilePicker.supportsSaveFileFromStream &&
+        bytes.length > streamSaveThresholdBytes) {
+      final uri = await FilePicker.saveFileFromStream(
+        dialogTitle: safeName,
+        fileName: safeName,
+        data: _chunkBytes(bytes, 2 * 1024 * 1024),
+        mimeType: mimeType,
+        windowsOptions: WindowsOptions(saveExtensions: [ext]),
+        linuxOptions: LinuxOptions(saveExtensions: [ext]),
+      );
+      return uri != null;
     }
 
     final uri = await FilePicker.saveFile(

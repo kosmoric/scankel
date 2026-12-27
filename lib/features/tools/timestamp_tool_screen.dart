@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../core/imaging/advanced_tools.dart';
 import '../../core/l10n/app_localizations.dart';
+import '../../core/models/filter_params.dart';
 import '../../core/state/app_controller.dart';
 import '../document/document_detail_screen.dart';
 import 'source_picker.dart';
@@ -85,6 +86,7 @@ class _TimestampToolScreenState extends State<TimestampToolScreen> {
       images: [out],
       title: widget.title,
       autoDetectEdges: false,
+      filters: const [FilterParams(filter: DocumentFilter.original)],
     );
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
@@ -169,7 +171,7 @@ class _TimestampToolScreenState extends State<TimestampToolScreen> {
                     controller: _noteCtrl,
                     decoration: InputDecoration(
                       labelText: l10n.optionalNote,
-                      hintText: 'ASCII note (e.g. Site A)',
+                      hintText: l10n.optionalNoteHint,
                     ),
                     onSubmitted: (_) => _render(),
                   ),
@@ -244,7 +246,7 @@ class _TimestampToolScreenState extends State<TimestampToolScreen> {
                               : Icons.check_box_outline_blank,
                           size: 18,
                         ),
-                        label: const Text('Pill'),
+                        label: Text(l10n.pillBg),
                       ),
                       FilledButton.tonal(
                         onPressed: _render,

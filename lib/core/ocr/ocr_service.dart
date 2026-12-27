@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:path/path.dart' as p;
@@ -63,6 +64,22 @@ class OcrService {
     return lower.contains('ckb') || lower.contains('ara') || lower.contains('ar');
   }
 
+  /// Test-only override for [hasTesseractEngine] so widget tests can verify
+  /// both bundled-Tesseract (Android / installed desktop CLI) and missing-CLI paths.
+  @visibleForTesting
+  static bool? debugOverrideHasTesseractEngine;
+
+  /// Returns true when a Tesseract OCR engine is available on the current platform:
+  /// always true on Android (bundled `tesseract4android`), and probes for the local
+  /// `tesseract` executable on Windows & Linux before offering `.traineddata` downloads.
+  static Future<bool> hasTesseractEngine() async {
+    final override = debugOverrideHasTesseractEngine;
+    if (override != null) return override;
+    if (Platform.isAndroid) return true;
+    if (Platform.isIOS) return false;
+    return (await _findTesseractExecutable()) != null;
+  }
+
   /// Extracts text from an image file path completely offline.
   ///
   /// [languageHint] accepts `'eng'`, `'ara'`, `'ckb'`, `'eng+ara'`, or `'eng+ckb'`.
@@ -107,7 +124,10 @@ class OcrService {
 
     // Windows built-in offline fallback (zero external downloads needed!).
     if (Platform.isWindows) {
-      return _recognizeWithWindowsMediaOcr(imagePath);
+      return _recognizeWithWindowsMediaOcr(
+        imagePath,
+        languageHint: languageHint,
+      );
     }
 
     throw const OcrUnavailableException(
@@ -281,9 +301,18 @@ class OcrService {
     return result.stdout.toString().trim();
   }
 
-  /// Uses Windows 10/11 built-in offline `Windows.Media.Ocr.OcrEngine` via PowerShell.
-  static Future<String> _recognizeWithWindowsMediaOcr(String imagePath) async {
+  /// Uses Windows 10/11 built-in offline `Windows.Media.Ocr.OcrEngine` via PowerShell,
+  /// honoring [languageHint] (`ar-SA` / `en-US`) when installed in Windows.
+  static Future<String> _recognizeWithWindowsMediaOcr(
+    String imagePath, {
+    String languageHint = 'eng',
+  }) async {
     final escapedPath = imagePath.replaceAll("'", "''");
+    final lower = languageHint.toLowerCase();
+    final preferredTag =
+        (lower.contains('ara') || lower.contains('ckb') || lower.contains('ar'))
+            ? 'ar-SA'
+            : 'en-US';
     final script = '''
 \$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
@@ -301,7 +330,16 @@ Function Await(\$WinRtTask, \$ResultType) {
 \$stream = Await (\$file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
 \$decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync(\$stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
 \$bitmap = Await (\$decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
-\$engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+\$engine = \$null
+try {
+  \$prefLang = [Windows.Globalization.Language]::new('$preferredTag')
+  if ([Windows.Media.Ocr.OcrEngine]::IsLanguageSupported(\$prefLang)) {
+    \$engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage(\$prefLang)
+  }
+} catch {}
+if (\$null -eq \$engine) {
+  \$engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+}
 if (\$null -eq \$engine) {
   \$lang = [Windows.Globalization.Language]::new('en-US')
   \$engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage(\$lang)

@@ -237,6 +237,11 @@ class GcdrNetEnhancer(private val context: Context) {
             return unsharpMask5x5(out, w, h, amount = 0.42f, threshold = 6)
         }
 
+        /**
+         * Memory-efficient 5-tap separable Gaussian unsharp mask (`[1, 4, 6, 4, 1] / 16`)
+         * using a 5-row rolling ring buffer (`5 * w * 3` floats instead of `3 * w * h` floats,
+         * saving ~50 MB of peak JVM heap on 2400×1800 pages).
+         */
         fun unsharpMask5x5(
             pixels: IntArray,
             w: Int,
@@ -244,45 +249,54 @@ class GcdrNetEnhancer(private val context: Context) {
             amount: Float,
             threshold: Int,
         ): IntArray {
-            val n = w * h
-            val tmpR = FloatArray(n)
-            val tmpG = FloatArray(n)
-            val tmpB = FloatArray(n)
+            val out = IntArray(w * h)
+            val ringR = Array(5) { FloatArray(w) }
+            val ringG = Array(5) { FloatArray(w) }
+            val ringB = Array(5) { FloatArray(w) }
+            val ringRowIdx = IntArray(5) { Int.MIN_VALUE }
 
-            // Horizontal pass [1, 4, 6, 4, 1] / 16.
-            for (y in 0 until h) {
-                val row = y * w
+            fun computeHorizRow(srcY: Int): Int {
+                val cy = srcY.coerceIn(0, h - 1)
+                val slot = cy % 5
+                if (ringRowIdx[slot] == cy) return slot
+                val row = cy * w
+                val rBuf = ringR[slot]
+                val gBuf = ringG[slot]
+                val bBuf = ringB[slot]
                 for (x in 0 until w) {
                     val p0 = pixels[row + max(0, x - 2)]
                     val p1 = pixels[row + max(0, x - 1)]
                     val p2 = pixels[row + x]
                     val p3 = pixels[row + min(w - 1, x + 1)]
                     val p4 = pixels[row + min(w - 1, x + 2)]
-                    val i = row + x
-                    tmpR[i] = (((p0 shr 16) and 0xFF) + ((p1 shr 16) and 0xFF) * 4 + ((p2 shr 16) and 0xFF) * 6 + ((p3 shr 16) and 0xFF) * 4 + ((p4 shr 16) and 0xFF)) * 0.0625f
-                    tmpG[i] = (((p0 shr 8) and 0xFF) + ((p1 shr 8) and 0xFF) * 4 + ((p2 shr 8) and 0xFF) * 6 + ((p3 shr 8) and 0xFF) * 4 + ((p4 shr 8) and 0xFF)) * 0.0625f
-                    tmpB[i] = ((p0 and 0xFF) + (p1 and 0xFF) * 4 + (p2 and 0xFF) * 6 + (p3 and 0xFF) * 4 + (p4 and 0xFF)) * 0.0625f
+                    rBuf[x] = (((p0 shr 16) and 0xFF) + ((p1 shr 16) and 0xFF) * 4 + ((p2 shr 16) and 0xFF) * 6 + ((p3 shr 16) and 0xFF) * 4 + ((p4 shr 16) and 0xFF)) * 0.0625f
+                    gBuf[x] = (((p0 shr 8) and 0xFF) + ((p1 shr 8) and 0xFF) * 4 + ((p2 shr 8) and 0xFF) * 6 + ((p3 shr 8) and 0xFF) * 4 + ((p4 shr 8) and 0xFF)) * 0.0625f
+                    bBuf[x] = ((p0 and 0xFF) + (p1 and 0xFF) * 4 + (p2 and 0xFF) * 6 + (p3 and 0xFF) * 4 + (p4 and 0xFF)) * 0.0625f
                 }
+                ringRowIdx[slot] = cy
+                return slot
             }
 
-            // Vertical pass + thresholded unsharp combine.
-            val out = IntArray(n)
             for (y in 0 until h) {
-                val r0 = max(0, y - 2) * w
-                val r1 = max(0, y - 1) * w
-                val r2 = y * w
-                val r3 = min(h - 1, y + 1) * w
-                val r4 = min(h - 1, y + 2) * w
+                val s0 = computeHorizRow(y - 2)
+                val s1 = computeHorizRow(y - 1)
+                val s2 = computeHorizRow(y)
+                val s3 = computeHorizRow(y + 1)
+                val s4 = computeHorizRow(y + 2)
+                val r0 = ringR[s0]; val r1 = ringR[s1]; val r2 = ringR[s2]; val r3 = ringR[s3]; val r4 = ringR[s4]
+                val g0 = ringG[s0]; val g1 = ringG[s1]; val g2 = ringG[s2]; val g3 = ringG[s3]; val g4 = ringG[s4]
+                val b0 = ringB[s0]; val b1 = ringB[s1]; val b2 = ringB[s2]; val b3 = ringB[s3]; val b4 = ringB[s4]
+                val rowBase = y * w
                 for (x in 0 until w) {
-                    val ci = r2 + x
+                    val ci = rowBase + x
                     val c = pixels[ci]
                     val cR = (c shr 16) and 0xFF
                     val cG = (c shr 8) and 0xFF
                     val cB = c and 0xFF
 
-                    val bR = (tmpR[r0 + x] + tmpR[r1 + x] * 4f + tmpR[ci] * 6f + tmpR[r3 + x] * 4f + tmpR[r4 + x]) * 0.0625f
-                    val bG = (tmpG[r0 + x] + tmpG[r1 + x] * 4f + tmpG[ci] * 6f + tmpG[r3 + x] * 4f + tmpG[r4 + x]) * 0.0625f
-                    val bB = (tmpB[r0 + x] + tmpB[r1 + x] * 4f + tmpB[ci] * 6f + tmpB[r3 + x] * 4f + tmpB[r4 + x]) * 0.0625f
+                    val bR = (r0[x] + r1[x] * 4f + r2[x] * 6f + r3[x] * 4f + r4[x]) * 0.0625f
+                    val bG = (g0[x] + g1[x] * 4f + g2[x] * 6f + g3[x] * 4f + g4[x]) * 0.0625f
+                    val bB = (b0[x] + b1[x] * 4f + b2[x] * 6f + b3[x] * 4f + b4[x]) * 0.0625f
 
                     val dR = cR - bR
                     val dG = cG - bG
@@ -328,13 +342,32 @@ class GcdrNetEnhancer(private val context: Context) {
     }
 
     private fun ensureAssetFile(assetName: String): File {
-        val outFile = File(context.noBackupFilesDir, assetName)
-        if (outFile.exists() && outFile.length() > 1024L) return outFile
+        val expectedSize = try {
+            context.assets.openFd(assetName).use { it.declaredLength }
+        } catch (_: Throwable) {
+            -1L
+        }
+        val cacheName = if (expectedSize > 0L) "gcnet_${expectedSize}.onnx" else assetName
+        val outFile = File(context.noBackupFilesDir, cacheName)
+        if (outFile.exists() && (expectedSize <= 0L || outFile.length() == expectedSize)) {
+            return outFile
+        }
+        // Clean up any older cached gcnet*.onnx versions.
+        context.noBackupFilesDir.listFiles()?.forEach { f ->
+            if (f.name.startsWith("gcnet") && f.name.endsWith(".onnx") && f.name != cacheName) {
+                try {
+                    f.delete()
+                } catch (_: Throwable) {}
+            }
+        }
+        val tmpFile = File(context.noBackupFilesDir, "$cacheName.tmp")
         context.assets.open(assetName).use { input ->
-            outFile.outputStream().use { output ->
+            tmpFile.outputStream().use { output ->
                 input.copyTo(output, bufferSize = 64 * 1024)
             }
         }
+        if (outFile.exists()) outFile.delete()
+        tmpFile.renameTo(outFile)
         return outFile
     }
 
@@ -425,27 +458,29 @@ class GcdrNetEnhancer(private val context: Context) {
             }
 
             val n = origW * origH
-            val origPx = IntArray(n)
-            val shPx = IntArray(n)
-            src.getPixels(origPx, 0, origW, 0, 0, origW, origH)
-            shFullBmp.getPixels(shPx, 0, origW, 0, 0, origW, origH)
-            shFullBmp.recycle()
-
             val normR = FloatArray(n)
             val normG = FloatArray(n)
             val normB = FloatArray(n)
-            for (i in 0 until n) {
-                val oc = origPx[i]
-                val sc = shPx[i]
-                val oR = ((oc shr 16) and 0xFF) / 255f
-                val oG = ((oc shr 8) and 0xFF) / 255f
-                val oB = (oc and 0xFF) / 255f
-                val sR = max(0.04f, ((sc shr 16) and 0xFF) / 255f)
-                val sG = max(0.04f, ((sc shr 8) and 0xFF) / 255f)
-                val sB = max(0.04f, (sc and 0xFF) / 255f)
-                normR[i] = (oR / sR).coerceIn(0f, 1.2f)
-                normG[i] = (oG / sG).coerceIn(0f, 1.2f)
-                normB[i] = (oB / sB).coerceIn(0f, 1.2f)
+            run {
+                val origPx = IntArray(n)
+                val shPx = IntArray(n)
+                src.getPixels(origPx, 0, origW, 0, 0, origW, origH)
+                shFullBmp.getPixels(shPx, 0, origW, 0, 0, origW, origH)
+                shFullBmp.recycle()
+
+                for (i in 0 until n) {
+                    val oc = origPx[i]
+                    val sc = shPx[i]
+                    val oR = ((oc shr 16) and 0xFF) / 255f
+                    val oG = ((oc shr 8) and 0xFF) / 255f
+                    val oB = (oc and 0xFF) / 255f
+                    val sR = max(0.04f, ((sc shr 16) and 0xFF) / 255f)
+                    val sG = max(0.04f, ((sc shr 8) and 0xFF) / 255f)
+                    val sB = max(0.04f, (sc and 0xFF) / 255f)
+                    normR[i] = (oR / sR).coerceIn(0f, 1.2f)
+                    normG[i] = (oG / sG).coerceIn(0f, 1.2f)
+                    normB[i] = (oB / sB).coerceIn(0f, 1.2f)
+                }
             }
 
             val finalPx = if (!applyEnhanceCurve) {

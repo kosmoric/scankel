@@ -311,18 +311,27 @@ class _LiquidSpringPillState extends State<LiquidSpringPill>
     );
   }
 
+  bool _postFrameMeasureScheduled = false;
+
   void _onTick() {
     if (!mounted) return;
-    // Continuously sample the live target RenderBox after layout so expanding
-    // tabs (AnimatedSize) or collapsing sidebars are tracked seamlessly.
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final live = _measureSelectedRect();
-      if (live != null) {
-        _targetRect = live;
-      }
-      _updateDisplayRect();
-    });
+    // Sample the live target RenderBox once per frame so expanding tabs or
+    // collapsing sidebars are tracked cleanly with a single setState per frame.
+    final live = _measureSelectedRect();
+    if (live != null) {
+      _targetRect = live;
+    } else if (!_postFrameMeasureScheduled) {
+      _postFrameMeasureScheduled = true;
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        _postFrameMeasureScheduled = false;
+        if (!mounted) return;
+        final measured = _measureSelectedRect();
+        if (measured != null) {
+          _targetRect = measured;
+          _updateDisplayRect();
+        }
+      });
+    }
     _updateDisplayRect();
   }
 

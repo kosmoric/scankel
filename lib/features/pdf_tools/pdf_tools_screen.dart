@@ -10,6 +10,7 @@ import '../../core/pdf/pdf_generator.dart';
 import '../../core/pdf/pdf_tools.dart';
 import '../../core/state/app_controller.dart';
 import '../document/document_detail_screen.dart';
+import '../tools/source_picker.dart';
 
 /// Dedicated offline PDF Tools screen:
 /// - Merge two or more existing PDFs
@@ -47,13 +48,16 @@ class _PdfToolsScreenState extends State<PdfToolsScreen> {
 
   Future<void> _runMerge() async {
     if (_mergeQueue.length < 2) return;
+    final ctrl = context.read<AppController>();
     setState(() {
       _working = true;
       _status = 'Merging PDFs…';
     });
+    File? mergedFile;
     try {
-      final merged = await PdfTools.mergePdfFiles(
+      mergedFile = await PdfTools.mergePdfFilesToFile(
         files: _mergeQueue,
+        outputDir: ctrl.paths.tempDir,
         title: 'Merged_${DateTime.now().millisecondsSinceEpoch}',
         compression: _compression,
         password: _passwordCtrl.text.trim().isEmpty
@@ -66,20 +70,21 @@ class _PdfToolsScreenState extends State<PdfToolsScreen> {
         },
       );
 
-      final savedUri = await FilePicker.saveFile(
-        dialogTitle: 'Save merged PDF',
-        fileName: 'ScankelMerged.pdf',
-        bytes: merged,
-        mimeType: 'application/pdf',
-        windowsOptions: const WindowsOptions(saveExtensions: ['pdf']),
-        linuxOptions: const LinuxOptions(saveExtensions: ['pdf']),
-      );
-      if (savedUri == null) return;
-
+      final outLen = await mergedFile.length();
       if (!mounted) return;
+      final saved = await ToolSourcePicker.saveOrShareFile(
+        context: context,
+        file: mergedFile,
+        fileName: 'ScankelMerged',
+        ext: 'pdf',
+        mimeType: 'application/pdf',
+        share: false,
+      );
+      if (!saved || !mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Merged PDF saved (${PdfGenerator.formatBytes(merged.length)})'),
+          content: Text('Merged PDF saved (${PdfGenerator.formatBytes(outLen)})'),
         ),
       );
     } catch (e) {
@@ -88,6 +93,9 @@ class _PdfToolsScreenState extends State<PdfToolsScreen> {
         SnackBar(content: Text('Merge failed: $e')),
       );
     } finally {
+      if (mergedFile != null) {
+        mergedFile.delete().catchError((_) => mergedFile!);
+      }
       if (mounted) {
         setState(() {
           _working = false;
@@ -183,6 +191,7 @@ class _PdfToolsScreenState extends State<PdfToolsScreen> {
         password: _passwordCtrl.text.trim().isEmpty
             ? null
             : _passwordCtrl.text.trim(),
+        scratchDir: ctrl.paths.tempDir,
         onProgress: (cur, total) {
           if (mounted) {
             setState(() => _status = l10n.pageOf(cur, total));

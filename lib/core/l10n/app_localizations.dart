@@ -81,6 +81,9 @@ class AppLocalizations {
   String pdfProtectedWith(String algo) =>
       t('pdfProtectedWith').replaceAll('{algo}', algo);
 
+  String cacheCleared(String size) =>
+      t('cacheCleared').replaceAll('{size}', size);
+
   String get appName => 'Scankel';
   String get allDocuments => t('allDocuments');
   String get folders => t('folders');
@@ -198,7 +201,6 @@ class AppLocalizations {
   String get noSignatures => t('noSignatures');
   String get localStorage => t('localStorage');
   String get rootFolder => t('rootFolder');
-  String get batchHint => t('batchHint');
   String get flash => t('flash');
   String get capture => t('capture');
   String get deleteCurrentPage => t('deleteCurrentPage');
@@ -224,9 +226,6 @@ class AppLocalizations {
   String get importImages => t('importImages');
   String get allTools => t('allTools');
   String get extractTextShort => t('extractTextShort');
-  String get catScan => t('catScan');
-  String get catPdf => t('catPdf');
-  String get catEdit => t('catEdit');
   String get catImport => t('catImport');
   String get catConvert => t('catConvert');
   String get catUtilities => t('catUtilities');
@@ -288,7 +287,6 @@ class AppLocalizations {
   String get enhancing => t('enhancing');
   String get reviewTitle => t('reviewTitle');
   String get edit => t('edit');
-  String get ocrPacks => t('ocrPacks');
   String get manageOcrPacks => t('manageOcrPacks');
   String get downloadPack => t('downloadPack');
   String get downloaded => t('downloaded');
@@ -315,8 +313,27 @@ class AppLocalizations {
   String get passwordsDoNotMatch => t('passwordsDoNotMatch');
   String get enterPassword => t('enterPassword');
   String get encryptingPdf => t('encryptingPdf');
-  String get advancedPdfTools => t('advancedPdfTools');
   String get recommended => t('recommended');
+  String get clearCache => t('clearCache');
+  String get clearCacheConfirm => t('clearCacheConfirm');
+  String get cacheAlreadyEmpty => t('cacheAlreadyEmpty');
+  String get downloadCancelled => t('downloadCancelled');
+  String get offlineDownloadError => t('offlineDownloadError');
+  String get desktopTesseractHint => t('desktopTesseractHint');
+  String get rc4AsciiPasswordHint => t('rc4AsciiPasswordHint');
+  String get compressedNotSmaller => t('compressedNotSmaller');
+  String get idCardInstructions => t('idCardInstructions');
+  String get deleteSignatureConfirm => t('deleteSignatureConfirm');
+  String get signatureSaved => t('signatureSaved');
+  String get noBorderDetected => t('noBorderDetected');
+  String get autoMode => t('autoMode');
+  String get manualMode => t('manualMode');
+  String get colorWhite => t('colorWhite');
+  String get colorBlue => t('colorBlue');
+  String get colorGray => t('colorGray');
+  String get pillBg => t('pillBg');
+  String get optionalNoteHint => t('optionalNoteHint');
+  String get tierOriginal => t('tierOriginal');
 
   static const Map<String, String> _en = {
     'allDocuments': 'All Documents',
@@ -429,7 +446,7 @@ class AppLocalizations {
     'idCardLabel': 'ID Card',
     'noOcrText': 'No text extracted yet. Tap "Extract Text" to run offline OCR.',
     'ocrAndroidNote':
-        'On-device Android ML Kit supports Latin/English text only. Use Windows or Linux with Tesseract for Arabic & Kurdish Sorani.',
+        '100% offline OCR supporting English, Arabic, and Kurdish Sorani via on-device Tesseract 5 & ML Kit.',
     'ocrSavedLocally': 'OCR text saved locally.',
     'extractText': 'Extract Text',
     'copyText': 'Copy All',
@@ -439,7 +456,6 @@ class AppLocalizations {
     'noSignatures': 'No saved signatures yet',
     'localStorage': 'Local Storage Used',
     'rootFolder': 'No Folder (Root)',
-    'batchHint': 'Tap shutter or hold steady for auto-capture',
     'flash': 'Flash',
     'capture': 'Capture',
     'pageOf': 'Page {c} / {t}',
@@ -473,9 +489,6 @@ class AppLocalizations {
     'importImages': 'Import Images',
     'allTools': 'All',
     'extractTextShort': 'Extract Text',
-    'catScan': 'Capture & Scan',
-    'catPdf': 'PDF Utilities',
-    'catEdit': 'Text, Sign & More',
     'catImport': 'Import',
     'catConvert': 'Convert',
     'catUtilities': 'Utilities',
@@ -537,7 +550,6 @@ class AppLocalizations {
     'enhancing': 'Enhancing…',
     'reviewTitle': 'Review',
     'edit': 'Edit',
-    'ocrPacks': 'OCR Languages',
     'manageOcrPacks': 'Offline OCR Packs',
     'downloadOcrPackBtn': 'Download Kurdish / Arabic OCR ({size})',
     'downloadPack': 'Download',
@@ -572,8 +584,34 @@ class AppLocalizations {
     'enterPassword': 'Enter a password to protect this PDF.',
     'encryptingPdf': 'Encrypting PDF…',
     'pdfProtectedWith': 'Protected ({algo})',
-    'advancedPdfTools': 'Advanced PDF Tools',
     'recommended': 'Recommended',
+    'clearCache': 'Clear Cache',
+    'clearCacheConfirm':
+        'Clear temporary and export cache files? Your scanned documents, folders, signatures, and downloaded OCR packs will NOT be affected.',
+    'cacheCleared': 'Cache cleared ({size} freed)',
+    'cacheAlreadyEmpty': 'Cache is already empty.',
+    'downloadCancelled': 'Download cancelled.',
+    'offlineDownloadError':
+        'No internet connection. Connect briefly to download this offline OCR pack.',
+    'desktopTesseractHint':
+        'Install Tesseract OCR on this computer to extract Kurdish Sorani & Arabic offline.',
+    'rc4AsciiPasswordHint':
+        'Desktop RC4-128 supports Latin/ASCII passwords best. Non-Latin characters may not match across readers.',
+    'compressedNotSmaller':
+        'Output is not smaller than the original (common on text-only PDFs). Try High or Maximum.',
+    'idCardInstructions':
+        'Scan or import both sides of an ID card. Scankel places front and back onto a single A4 PDF page at true ID-1 scale (85.6 × 53.98 mm).',
+    'deleteSignatureConfirm': 'Delete this saved signature?',
+    'signatureSaved': 'Signature saved locally.',
+    'noBorderDetected': 'No strong border detected — adjust corners manually.',
+    'autoMode': 'AUTO',
+    'manualMode': 'MANUAL',
+    'colorWhite': 'White',
+    'colorBlue': 'Blue',
+    'colorGray': 'Gray',
+    'pillBg': 'Pill',
+    'optionalNoteHint': 'Optional note (e.g. Site A)',
+    'tierOriginal': 'Original',
   };
 
   static const Map<String, String> _ar = {
@@ -686,7 +724,7 @@ class AppLocalizations {
     'idCardLabel': 'بطاقة هوية',
     'noOcrText': 'لم يُستخرج نص بعد. اضغط على "استخراج النص" لتشغيل OCR محلياً.',
     'ocrAndroidNote':
-        'يدعم ML Kit على أندرويد النص اللاتيني والإنجليزي فقط دون إنترنت. استخدم ويندوز أو لينكس مع Tesseract للعربية والكردية السورانية.',
+        'استخراج نص 100% دون إنترنت يدعم الإنجليزية والعربية والكردية السورانية عبر Tesseract 5 وML Kit على الجهاز.',
     'ocrSavedLocally': 'تم حفظ نص OCR محلياً.',
     'extractText': 'استخراج النص',
     'copyText': 'نسخ الكل',
@@ -696,7 +734,6 @@ class AppLocalizations {
     'noSignatures': 'لا توجد توقيعات محفوظة',
     'localStorage': 'المساحة المحلية المستخدمة',
     'rootFolder': 'بدون مجلد',
-    'batchHint': 'اضغط للتصوير أو أثبت الكاميرا للالتقاط التلقائي',
     'flash': 'الفلاش',
     'capture': 'التقاط',
     'pageOf': 'صفحة {c} / {t}',
@@ -730,9 +767,6 @@ class AppLocalizations {
     'importImages': 'استيراد صور',
     'allTools': 'الكل',
     'extractTextShort': 'استخراج النص',
-    'catScan': 'المسح والالتقاط',
-    'catPdf': 'أدوات PDF',
-    'catEdit': 'النص والتوقيع والمزيد',
     'catImport': 'استيراد',
     'catConvert': 'تحويل',
     'catUtilities': 'أدوات مساعدة',
@@ -794,7 +828,6 @@ class AppLocalizations {
     'enhancing': 'جارٍ التحسين…',
     'reviewTitle': 'مراجعة',
     'edit': 'تعديل',
-    'ocrPacks': 'لغات OCR',
     'manageOcrPacks': 'حزم OCR دون إنترنت',
     'downloadOcrPackBtn': 'تنزيل OCR الكردية / العربية ({size})',
     'downloadPack': 'تنزيل',
@@ -829,8 +862,34 @@ class AppLocalizations {
     'enterPassword': 'أدخل كلمة مرور لحماية ملف PDF.',
     'encryptingPdf': 'جارٍ تشفير PDF…',
     'pdfProtectedWith': 'محمي ({algo})',
-    'advancedPdfTools': 'أدوات PDF المتقدمة',
     'recommended': 'موصى به',
+    'clearCache': 'مسح الذاكرة المؤقتة',
+    'clearCacheConfirm':
+        'هل تريد مسح الملفات المؤقتة وملفات التصدير؟ لن تتأثر مستنداتك ومجلداتك وتوقيعاتك وحزم OCR.',
+    'cacheCleared': 'تم مسح الذاكرة المؤقتة (تم تحرير {size})',
+    'cacheAlreadyEmpty': 'الذاكرة المؤقتة فارغة بالفعل.',
+    'downloadCancelled': 'تم إلغاء التنزيل.',
+    'offlineDownloadError':
+        'لا يوجد اتصال بالإنترنت. اتصل مؤقتاً لتنزيل حزمة OCR للعمل دون إنترنت.',
+    'desktopTesseractHint':
+        'ثبّت Tesseract OCR على هذا الجهاز لاستخراج العربية والكردية السورانية دون إنترنت.',
+    'rc4AsciiPasswordHint':
+        'يدعم تشفير RC4-128 على سطح المكتب كلمات المرور اللاتينية/ASCII بشكل أفضل.',
+    'compressedNotSmaller':
+        'الملف الناتج ليس أصغر من الأصلي (شائع مع ملفات PDF النصية). جرّب خيار عالي أو أقصى.',
+    'idCardInstructions':
+        'امسح أو استورد وجهي بطاقة الهوية. يضع Scankel الوجهين في صفحة A4 واحدة بحجم ID-1 القياسي (85.6 × 53.98 مم).',
+    'deleteSignatureConfirm': 'هل تريد حذف هذا التوقيع المحفوظ؟',
+    'signatureSaved': 'تم حفظ التوقيع محلياً.',
+    'noBorderDetected': 'لم يُكتشف إطار واضح — اضبط الزوايا يدوياً.',
+    'autoMode': 'تلقائي',
+    'manualMode': 'يدوي',
+    'colorWhite': 'أبيض',
+    'colorBlue': 'أزرق',
+    'colorGray': 'رمادي',
+    'pillBg': 'خلفية',
+    'optionalNoteHint': 'ملاحظة اختيارية',
+    'tierOriginal': 'أصلي',
   };
 
   static const Map<String, String> _ckb = {
@@ -944,7 +1003,7 @@ class AppLocalizations {
     'idCardLabel': 'کارتی ناسنامە',
     'noOcrText': 'هێشتا دەق دەرنەهێنراوە. دوگمەی "دەرهێنانی دەق" دابگرە بۆ OCRی بێ ئینتەرنێت.',
     'ocrAndroidNote':
-        'ML Kit لەسەر ئەندرۆید تەنها پشتگیری لە دەقی لاتینی/ئینگلیزی دەکات. بۆ عەرەبی و کوردی سۆرانی ویندۆز یان لینکس لەگەڵ Tesseract بەکاربهێنە.',
+        'دەرهێنانی دەق 100% بێ ئینتەرنێت بۆ ئینگلیزی و عەرەبی و کوردیی سۆرانی بە Tesseract 5 و ML Kit لەسەر ئامێرەکە.',
     'ocrSavedLocally': 'دەقی OCR لەسەر ئامێرەکە پاشەکەوتکرا.',
     'extractText': 'دەرهێنانی دەق',
     'copyText': 'کۆپیکردنی هەموو',
@@ -954,7 +1013,6 @@ class AppLocalizations {
     'noSignatures': 'هێشتا هیچ واژۆیەک پاشەکەوت نەکراوە',
     'localStorage': 'بۆشایی بەکارهاتوو',
     'rootFolder': 'بێ فۆڵدەر',
-    'batchHint': 'دوگمەی وێنەگرتن دابگرە یان بۆ گرتنی خۆکار بە جێگیری ڕابگرە',
     'flash': 'فلاش',
     'capture': 'گرتن',
     'pageOf': 'پەڕە {c} / {t}',
@@ -988,9 +1046,6 @@ class AppLocalizations {
     'importImages': 'هاوردەکردنی وێنە',
     'allTools': 'هەموو',
     'extractTextShort': 'دەرهێنانی دەق',
-    'catScan': 'سکان و گرتن',
-    'catPdf': 'ئامرازەکانی PDF',
-    'catEdit': 'دەق، واژۆ و زیاتر',
     'catImport': 'هاوردەکردن',
     'catConvert': 'گۆڕین',
     'catUtilities': 'ئامرازە یارمەتیدەرەکان',
@@ -1052,7 +1107,6 @@ class AppLocalizations {
     'enhancing': 'باشتر دەکرێت…',
     'reviewTitle': 'پێداچوونەوە',
     'edit': 'دەستکاری',
-    'ocrPacks': 'زمانەکانی OCR',
     'manageOcrPacks': 'پاکێجەکانی OCRی ئۆفلاین',
     'downloadOcrPackBtn': 'داگرتنی OCRی کوردی / عەرەبی ({size})',
     'downloadPack': 'داگرتن',
@@ -1087,8 +1141,34 @@ class AppLocalizations {
     'enterPassword': 'وشەیەکی نهێنی بنووسە بۆ پاراستنی ئەم PDFە.',
     'encryptingPdf': 'شێفرەکردنی PDF…',
     'pdfProtectedWith': 'پارێزراو ({algo})',
-    'advancedPdfTools': 'ئامرازە پێشکەوتووەکانی PDF',
     'recommended': 'پێشنیارکراو',
+    'clearCache': 'پاککردنەوەی کاش',
+    'clearCacheConfirm':
+        'پەڕگە کاتییەکان و کاشی هەناردە بسڕدرێنەوە؟ بەڵگەنامە و فۆڵدەر و واژۆ و پاکێجەکانی OCR بە تەواوی پارێزراو دەمێننەوە.',
+    'cacheCleared': 'کاش پاککرایەوە ({size} ئازاد کرا)',
+    'cacheAlreadyEmpty': 'کاش هەر بەتاڵە.',
+    'downloadCancelled': 'داگرتن هەڵوەشێنرایەوە.',
+    'offlineDownloadError':
+        'ئینتەرنێت نییە. بۆ ساتێک پەیوەندی ببەستە بۆ داگرتنی ئەم پاکێجەی OCR.',
+    'desktopTesseractHint':
+        'بۆ دەرهێنانی دەقی کوردی سۆرانی و عەرەبی بێ ئینتەرنێت، Tesseract OCR لەسەر کۆمپیوتەرەکەت دابمەزرێنە.',
+    'rc4AsciiPasswordHint':
+        'شێفرەی RC4-128 لەسەر کۆمپیوتەر باشتر پشتگیری لە وشەی نهێنیی لاتینی/ASCII دەکات.',
+    'compressedNotSmaller':
+        'پەڕگە دەرچووەکە بچووکتر نییە لە بنەڕەتییەکە (ئاساییە بۆ PDFی دەقی). بژاردەی بەرز یان ئەوپەڕی تاقی بکەرەوە.',
+    'idCardInstructions':
+        'هەردوو ڕووی کارتی ناسنامەکە سکان یان هاوردە بکە. Scankel هەردووکیان لەسەر یەک پەڕەی A4 بە قەبارەی ستانداردی ID-1 (85.6 × 53.98 ملم) دادەنێت.',
+    'deleteSignatureConfirm': 'ئەم واژۆ پاشەکەوتکراوە بسڕدرێتەوە؟',
+    'signatureSaved': 'واژۆ لەسەر ئامێرەکە پاشەکەوتکرا.',
+    'noBorderDetected': 'هیچ لێوارێکی ڕوون نەدۆزرایەوە — گۆشەکان بە دەستی ڕێکبخە.',
+    'autoMode': 'خۆکار',
+    'manualMode': 'دەستی',
+    'colorWhite': 'سپی',
+    'colorBlue': 'شین',
+    'colorGray': 'ڕەساسی',
+    'pillBg': 'پاشبنەما',
+    'optionalNoteHint': 'تێبینی ئارەزوومەندانە',
+    'tierOriginal': 'بنەڕەتی',
   };
 }
 

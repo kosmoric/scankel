@@ -159,9 +159,7 @@ class _IdCardFlowScreenState extends State<IdCardFlowScreen> {
           padding: const EdgeInsets.all(20),
           children: [
             Text(
-              'Scan or import both sides of an ID card. Scankel automatically '
-              'places front and back onto a single A4 PDF page at true ID-1 scale '
-              '(${AppConstants.idCardWidthMm} × ${AppConstants.idCardHeightMm} mm).',
+              l10n.idCardInstructions,
               style: TextStyle(
                 fontSize: 13.5,
                 color: cs.onSurface.withAlpha(170),
@@ -188,10 +186,13 @@ class _IdCardFlowScreenState extends State<IdCardFlowScreen> {
             FilledButton.icon(
               onPressed: canCreate ? _createIdDocument : null,
               icon: _creating
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 18,
                       height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: cs.onPrimary,
+                      ),
                     )
                   : const Icon(Icons.picture_as_pdf_outlined),
               label: Text(l10n.createIdPdf),

@@ -51,10 +51,9 @@ class _CropScreenState extends State<CropScreen> {
       if (!mounted) return;
       setState(() => _quad = res.quad);
       if (!res.foundDocument) {
+        final l10n = AppLocalizations.of(context);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('No strong border detected — adjust corners manually.'),
-          ),
+          SnackBar(content: Text(l10n.noBorderDetected)),
         );
       }
     } finally {

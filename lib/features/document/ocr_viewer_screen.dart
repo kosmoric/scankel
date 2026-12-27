@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -55,7 +56,9 @@ class _OcrViewerScreenState extends State<OcrViewerScreen> {
 
   Map<String, int> _installedPackSizes = {};
   List<OcrLanguagePack> _missingPacks = [];
+  bool _hasTesseractEngine = true;
   String? _downloadingPackId;
+  OcrDownloadCancelToken? _downloadCancelToken;
   double _downloadProgress = 0.0;
   int _downloadReceived = 0;
   int _downloadTotal = 0;
@@ -90,6 +93,7 @@ class _OcrViewerScreenState extends State<OcrViewerScreen> {
 
   @override
   void dispose() {
+    _downloadCancelToken?.cancel();
     _textController.dispose();
     _editorFocus.dispose();
     super.dispose();
@@ -97,10 +101,12 @@ class _OcrViewerScreenState extends State<OcrViewerScreen> {
 
   Future<void> _refreshPackState({bool autoRunIfEmpty = false}) async {
     final tessDir = context.read<AppController>().paths.tessdataDir;
+    final hasTess = await OcrService.hasTesseractEngine();
     final installed = await OcrPackManager.installedPackSizes(tessDir);
     final missing = await OcrPackManager.missingPacks(tessDir, _langHint);
     if (!mounted) return;
     setState(() {
+      _hasTesseractEngine = hasTess;
       _installedPackSizes = installed;
       _missingPacks = missing;
     });
@@ -111,11 +117,23 @@ class _OcrViewerScreenState extends State<OcrViewerScreen> {
 
   /// On Android, English-only (`eng`) works with zero download via ML Kit Latin,
   /// whereas Arabic / Kurdish Sorani (`ara`, `ckb`, `eng+ara`, `eng+ckb`) use
-  /// downloaded `tessdata_fast` packs.
+  /// downloaded `tessdata_fast` packs. On Desktop without Tesseract installed,
+  /// avoid prompting 9 MB downloads that Windows Media OCR / missing CLI cannot use.
   bool _needsPackDownloadForCurrentHint() {
     if (_missingPacks.isEmpty) return false;
     if (_langHint == 'eng') return false;
+    if (!Platform.isAndroid && !_hasTesseractEngine) return false;
     return true;
+  }
+
+  bool _showDesktopTesseractMissingBanner() {
+    if (Platform.isAndroid || Platform.isIOS) return false;
+    if (_hasTesseractEngine) return false;
+    return _langHint != 'eng';
+  }
+
+  void _cancelActiveDownload() {
+    _downloadCancelToken?.cancel();
   }
 
   String _packDisplayName(OcrLanguagePack pack, AppLocalizations l10n) =>
@@ -126,15 +144,18 @@ class _OcrViewerScreenState extends State<OcrViewerScreen> {
       };
 
   Future<void> _downloadMissingPacksForCurrentHint() async {
+    final l10n = AppLocalizations.of(context);
     final packs = List<OcrLanguagePack>.from(_missingPacks);
     if (packs.isEmpty) return;
     final tessDir = context.read<AppController>().paths.tessdataDir;
+    final token = OcrDownloadCancelToken();
+    _downloadCancelToken = token;
     setState(() {
       _error = null;
     });
     try {
       for (final pack in packs) {
-        if (!mounted) return;
+        if (!mounted || token.isCancelled) return;
         setState(() {
           _downloadingPackId = pack.id;
           _downloadProgress = 0.0;
@@ -144,6 +165,7 @@ class _OcrViewerScreenState extends State<OcrViewerScreen> {
         await OcrPackManager.downloadPack(
           tessdataDir: tessDir,
           pack: pack,
+          cancelToken: token,
           onProgress: (received, total) {
             if (!mounted) return;
             setState(() {
@@ -158,16 +180,36 @@ class _OcrViewerScreenState extends State<OcrViewerScreen> {
       if (!mounted) return;
       setState(() {
         _downloadingPackId = null;
+        _downloadCancelToken = null;
         _downloadProgress = 0.0;
       });
       await _refreshPackState();
       if (mounted && !_needsPackDownloadForCurrentHint()) {
         await _runOcr();
       }
+    } on OcrDownloadCancelledException {
+      if (!mounted) return;
+      setState(() {
+        _downloadingPackId = null;
+        _downloadCancelToken = null;
+        _downloadProgress = 0.0;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.downloadCancelled)),
+      );
+    } on OcrOfflineException {
+      if (!mounted) return;
+      setState(() {
+        _downloadingPackId = null;
+        _downloadCancelToken = null;
+        _downloadProgress = 0.0;
+        _error = l10n.offlineDownloadError;
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _downloadingPackId = null;
+        _downloadCancelToken = null;
         _downloadProgress = 0.0;
         _error = 'Download failed: $e';
       });
@@ -254,12 +296,47 @@ class _OcrViewerScreenState extends State<OcrViewerScreen> {
   Future<void> _saveEdits() async {
     final l10n = AppLocalizations.of(context);
     final ctrl = context.read<AppController>();
-    await ctrl.updatePage(
-      docId: widget.documentId,
-      pageId: widget.pageId,
-      ocrText: _textController.text,
-      rerender: false,
-    );
+    final doc = ctrl.getDocument(widget.documentId);
+    final fullText = _textController.text;
+
+    if (_allPagesMode && doc != null && doc.pages.length > 1) {
+      // Parse `--- Page N ---` sections back to their respective pages so saving
+      // never overwrites Page 1 with all pages concatenated together.
+      final headerRe = RegExp(r'^--- Page (\d+) ---\r?$', multiLine: true);
+      final matches = headerRe.allMatches(fullText).toList();
+      if (matches.isNotEmpty) {
+        for (int m = 0; m < matches.length; m++) {
+          final pageNum = int.tryParse(matches[m].group(1) ?? '');
+          if (pageNum == null || pageNum < 1 || pageNum > doc.pages.length) {
+            continue;
+          }
+          final contentStart = matches[m].end;
+          final contentEnd =
+              m + 1 < matches.length ? matches[m + 1].start : fullText.length;
+          final pageText = fullText.substring(contentStart, contentEnd).trim();
+          await ctrl.updatePage(
+            docId: widget.documentId,
+            pageId: doc.pages[pageNum - 1].id,
+            ocrText: pageText,
+            rerender: false,
+          );
+        }
+      } else {
+        await ctrl.updatePage(
+          docId: widget.documentId,
+          pageId: widget.pageId,
+          ocrText: fullText,
+          rerender: false,
+        );
+      }
+    } else {
+      await ctrl.updatePage(
+        docId: widget.documentId,
+        pageId: widget.pageId,
+        ocrText: fullText,
+        rerender: false,
+      );
+    }
     if (!mounted) return;
     setState(() => _editing = false);
     _editorFocus.unfocus();
@@ -307,6 +384,8 @@ class _OcrViewerScreenState extends State<OcrViewerScreen> {
             final cs = Theme.of(ctx).colorScheme;
 
             Future<void> downloadSingle(OcrLanguagePack pack) async {
+              final token = OcrDownloadCancelToken();
+              _downloadCancelToken = token;
               setSheetState(() {
                 _downloadingPackId = pack.id;
                 _downloadProgress = 0.0;
@@ -318,6 +397,7 @@ class _OcrViewerScreenState extends State<OcrViewerScreen> {
                 await OcrPackManager.downloadPack(
                   tessdataDir: tessDir,
                   pack: pack,
+                  cancelToken: token,
                   onProgress: (rec, tot) {
                     if (!ctx.mounted) return;
                     setSheetState(() {
@@ -329,6 +409,18 @@ class _OcrViewerScreenState extends State<OcrViewerScreen> {
                   },
                 );
                 await _refreshPackState();
+              } on OcrDownloadCancelledException {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(l10n.downloadCancelled)),
+                  );
+                }
+              } on OcrOfflineException {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(l10n.offlineDownloadError)),
+                  );
+                }
               } catch (e) {
                 if (mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -337,6 +429,7 @@ class _OcrViewerScreenState extends State<OcrViewerScreen> {
                 }
               } finally {
                 _downloadingPackId = null;
+                _downloadCancelToken = null;
                 _downloadProgress = 0.0;
                 if (ctx.mounted) setSheetState(() {});
                 if (mounted) setState(() {});
@@ -461,12 +554,28 @@ class _OcrViewerScreenState extends State<OcrViewerScreen> {
                                         ),
                                       ),
                                       if (isDownloading)
-                                        Text(
-                                          '${(_downloadProgress * 100).round()}%',
-                                          style: const TextStyle(
-                                            fontSize: 12.5,
-                                            fontWeight: FontWeight.w700,
-                                          ),
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              '${(_downloadProgress * 100).round()}%',
+                                              style: const TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 4),
+                                            IconButton(
+                                              tooltip: l10n.cancel,
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              icon: const Icon(
+                                                Icons.close_rounded,
+                                                size: 18,
+                                              ),
+                                              onPressed: _cancelActiveDownload,
+                                            ),
+                                          ],
                                         )
                                       else if (isInstalled)
                                         IconButton(
@@ -643,11 +752,13 @@ class _OcrViewerScreenState extends State<OcrViewerScreen> {
                                     ? _downloadMissingPacksForCurrentHint
                                     : _runOcr),
                             icon: _running
-                                ? const SizedBox(
+                                ? SizedBox(
                                     width: 16,
                                     height: 16,
                                     child: CircularProgressIndicator(
-                                        strokeWidth: 2),
+                                      strokeWidth: 2,
+                                      color: cs.onPrimary,
+                                    ),
                                   )
                                 : Icon(
                                     needsDownload
@@ -673,11 +784,13 @@ class _OcrViewerScreenState extends State<OcrViewerScreen> {
                                   ? _downloadMissingPacksForCurrentHint
                                   : _runOcr),
                           icon: _running
-                              ? const SizedBox(
+                              ? SizedBox(
                                   width: 16,
                                   height: 16,
-                                  child:
-                                      CircularProgressIndicator(strokeWidth: 2),
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: cs.onPrimary,
+                                  ),
                                 )
                               : Icon(
                                   needsDownload
@@ -689,6 +802,33 @@ class _OcrViewerScreenState extends State<OcrViewerScreen> {
                         ),
                     ],
                   ),
+
+                  if (_showDesktopTesseractMissingBanner()) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: cs.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: cs.outline),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.info_outline, size: 18, color: cs.primary),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              l10n.desktopTesseractHint,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: cs.onSurface.withAlpha(205),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
 
                   // Crisp one-tap Kurdish / Arabic offline OCR pack download pill
                   if (needsDownload || _downloadingPackId != null) ...[
@@ -720,6 +860,13 @@ class _OcrViewerScreenState extends State<OcrViewerScreen> {
                                   ),
                                 ),
                               ),
+                              if (_downloadingPackId != null)
+                                TextButton(
+                                  key: const ValueKey<String>(
+                                      'ocr_cancel_download_btn'),
+                                  onPressed: _cancelActiveDownload,
+                                  child: Text(l10n.cancel),
+                                ),
                             ],
                           ),
                           const SizedBox(height: 10),

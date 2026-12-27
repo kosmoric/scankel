@@ -1,9 +1,11 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/imaging/advanced_tools.dart';
 import '../../core/l10n/app_localizations.dart';
+import '../../core/models/filter_params.dart';
 import '../../core/state/app_controller.dart';
 import '../document/document_detail_screen.dart';
 
@@ -40,12 +42,20 @@ class _SmartEraseScreenState extends State<SmartEraseScreen> {
   _LiveEraseStroke? _activeStroke;
   EraseBrushMode _mode = EraseBrushMode.smartPatch;
   double _brushRatio = 0.035;
+  double _aspectRatio = 0.75;
   bool _working = false;
 
   @override
   void initState() {
     super.initState();
     _baseBytes = widget.imageBytes;
+    ui.decodeImageFromList(widget.imageBytes, (ui.Image decoded) {
+      final ratio = decoded.width / math.max(1, decoded.height);
+      decoded.dispose();
+      if (mounted && ratio.isFinite && ratio > 0) {
+        setState(() => _aspectRatio = ratio);
+      }
+    });
     if (widget.autoRunMarks) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _runAutoEraseMarks());
     }
@@ -97,6 +107,7 @@ class _SmartEraseScreenState extends State<SmartEraseScreen> {
         images: [out],
         title: widget.title,
         autoDetectEdges: false,
+        filters: const [FilterParams(filter: DocumentFilter.original)],
       );
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
@@ -152,11 +163,12 @@ class _SmartEraseScreenState extends State<SmartEraseScreen> {
             child: Center(
               child: Padding(
                 padding: const EdgeInsets.all(14),
-                child: LayoutBuilder(
-                  builder: (_, constraints) {
-                    return FittedBox(
-                      fit: BoxFit.contain,
-                      child: _EraseCanvas(
+                child: AspectRatio(
+                  aspectRatio: _aspectRatio,
+                  child: LayoutBuilder(
+                    builder: (_, constraints) {
+                      return _EraseCanvas(
+                        canvasSize: constraints.biggest,
                         imageBytes: _baseBytes,
                         strokes: _strokes,
                         activeStroke: _activeStroke,
@@ -182,9 +194,9 @@ class _SmartEraseScreenState extends State<SmartEraseScreen> {
                             });
                           }
                         },
-                      ),
-                    );
-                  },
+                      );
+                    },
+                  ),
                 ),
               ),
             ),
@@ -254,6 +266,7 @@ class _SmartEraseScreenState extends State<SmartEraseScreen> {
 }
 
 class _EraseCanvas extends StatelessWidget {
+  final Size canvasSize;
   final Uint8List imageBytes;
   final List<_LiveEraseStroke> strokes;
   final _LiveEraseStroke? activeStroke;
@@ -263,6 +276,7 @@ class _EraseCanvas extends StatelessWidget {
   final VoidCallback onEnd;
 
   const _EraseCanvas({
+    required this.canvasSize,
     required this.imageBytes,
     required this.strokes,
     required this.activeStroke,
@@ -280,43 +294,51 @@ class _EraseCanvas extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Stack(
+      fit: StackFit.expand,
       alignment: Alignment.center,
       children: [
         GestureDetector(
-          onPanStart: (d) {
-            final box = context.findRenderObject() as RenderBox?;
-            if (box == null) return;
-            onStart(_norm(d.localPosition, box.size));
+          onTapUp: (d) {
+            final pt = _norm(d.localPosition, canvasSize);
+            onStart(pt);
+            onEnd();
           },
-          onPanUpdate: (d) {
-            final box = context.findRenderObject() as RenderBox?;
-            if (box == null) return;
-            onUpdate(_norm(d.localPosition, box.size));
-          },
+          onPanStart: (d) => onStart(_norm(d.localPosition, canvasSize)),
+          onPanUpdate: (d) => onUpdate(_norm(d.localPosition, canvasSize)),
           onPanEnd: (_) => onEnd(),
-          child: Stack(
-            children: [
-              Image.memory(imageBytes, gaplessPlayback: true),
-              Positioned.fill(
-                child: CustomPaint(
-                  painter: _EraseOverlayPainter(
-                    strokes: strokes,
-                    active: activeStroke,
-                    smartColor: Theme.of(context).colorScheme.primary,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Image.memory(
+                  imageBytes,
+                  fit: BoxFit.fill,
+                  gaplessPlayback: true,
+                ),
+                Positioned.fill(
+                  child: CustomPaint(
+                    painter: _EraseOverlayPainter(
+                      strokes: strokes,
+                      active: activeStroke,
+                      smartColor: Theme.of(context).colorScheme.primary,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
         if (working)
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: Colors.black54,
-              borderRadius: BorderRadius.circular(14),
+          Center(
+            child: Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: Colors.black54,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const CircularProgressIndicator(color: Colors.white),
             ),
-            child: const CircularProgressIndicator(),
           ),
       ],
     );
@@ -339,11 +361,23 @@ class _EraseOverlayPainter extends CustomPainter {
     final shortEdge = math.min(size.width, size.height);
     for (final s in [...strokes, ?active]) {
       if (s.points.isEmpty) continue;
+      final strokeWidth = math.max(6.0, s.radiusRatio * shortEdge * 2);
+      final color = s.mode == EraseBrushMode.whiteout
+          ? Colors.white.withAlpha(235)
+          : smartColor.withAlpha(115);
+
+      if (s.points.length == 1) {
+        canvas.drawCircle(
+          Offset(s.points.first.dx * size.width, s.points.first.dy * size.height),
+          strokeWidth / 2,
+          Paint()..color = color,
+        );
+        continue;
+      }
+
       final paint = Paint()
-        ..color = s.mode == EraseBrushMode.whiteout
-            ? Colors.white.withAlpha(235)
-            : smartColor.withAlpha(115)
-        ..strokeWidth = math.max(6.0, s.radiusRatio * shortEdge * 2)
+        ..color = color
+        ..strokeWidth = strokeWidth
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round
         ..style = PaintingStyle.stroke;

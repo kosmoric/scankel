@@ -174,6 +174,9 @@ class _PdfQuickActionScreenState extends State<PdfQuickActionScreen> {
             _working = false;
             _progress = 1.0;
           });
+        } else if (writtenFile != null) {
+          // Stale compression job superseded by a newer tier tap — remove temp file.
+          writtenFile.delete().catchError((_) => writtenFile!);
         }
         return pdfBytes;
       }
@@ -237,6 +240,8 @@ class _PdfQuickActionScreenState extends State<PdfQuickActionScreen> {
           _working = false;
           _progress = 1.0;
         });
+      } else if (writtenFile != null) {
+        writtenFile.delete().catchError((_) => writtenFile!);
       }
       return pdfBytes;
     } catch (e) {
@@ -250,33 +255,57 @@ class _PdfQuickActionScreenState extends State<PdfQuickActionScreen> {
   }
 
   Future<void> _export({required bool share}) async {
-    Uint8List? bytes;
-    if (widget.kind == PdfQuickActionKind.compressPdf &&
-        (_resultFile != null || _resultPdf != null)) {
-      bytes = _resultPdf ??
-          (_resultFile != null ? await _resultFile!.readAsBytes() : null);
-    } else {
+    File? readyFile = _resultFile;
+    Uint8List? bytes = _resultPdf;
+
+    if (widget.kind != PdfQuickActionKind.compressPdf ||
+        (readyFile == null && bytes == null)) {
       bytes = await _buildOutput();
+      readyFile = _resultFile;
     }
-    if (bytes == null || !mounted) return;
+    if (!mounted) return;
+    if (readyFile == null && bytes == null) return;
+
     final suffix = switch (widget.kind) {
       PdfQuickActionKind.extractPages => '_extracted',
       PdfQuickActionKind.lockPdf => '_protected',
       PdfQuickActionKind.compressPdf => '_compressed_${_tier.name}',
     };
-    final ok = await ToolSourcePicker.saveOrShareBytes(
-      context: context,
-      bytes: bytes,
-      fileName: '${widget.source.title}$suffix',
-      ext: 'pdf',
-      mimeType: 'application/pdf',
-      share: share,
-      shareText: widget.source.title,
-    );
+    final outName = '${widget.source.title}$suffix';
+
+    bool ok;
+    int savedLen;
+    final hasFile = readyFile != null && await readyFile.exists();
+    if (!mounted) return;
+    if (hasFile) {
+      savedLen = await readyFile.length();
+      if (!mounted) return;
+      ok = await ToolSourcePicker.saveOrShareFile(
+        context: context,
+        file: readyFile,
+        fileName: outName,
+        ext: 'pdf',
+        mimeType: 'application/pdf',
+        share: share,
+        shareText: widget.source.title,
+      );
+    } else {
+      final data = bytes!;
+      savedLen = data.length;
+      ok = await ToolSourcePicker.saveOrShareBytes(
+        context: context,
+        bytes: data,
+        fileName: outName,
+        ext: 'pdf',
+        mimeType: 'application/pdf',
+        share: share,
+        shareText: widget.source.title,
+      );
+    }
     if (ok && !share && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Saved PDF (${PdfGenerator.formatBytes(bytes.length)})'),
+          content: Text('Saved PDF (${PdfGenerator.formatBytes(savedLen)})'),
         ),
       );
     }
@@ -292,7 +321,7 @@ class _PdfQuickActionScreenState extends State<PdfQuickActionScreen> {
     };
   }
 
-  Widget _buildSavingsBadge(ColorScheme cs) {
+  Widget _buildSavingsBadge(ColorScheme cs, AppLocalizations l10n) {
     final orig = _originalSize;
     final out = _compressedSize;
     if (orig == null || orig <= 0 || out == null) {
@@ -301,44 +330,62 @@ class _PdfQuickActionScreenState extends State<PdfQuickActionScreen> {
     final deltaPct = (((orig - out) / orig) * 100.0).round();
     final pctLabel = deltaPct >= 0 ? '-$deltaPct%' : '+${deltaPct.abs()}%';
 
-    return Container(
-      key: const ValueKey<String>('compress_savings_badge'),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: cs.outline),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.compress_rounded, size: 18, color: cs.primary),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              '${PdfGenerator.formatBytes(orig)} → ${PdfGenerator.formatBytes(out)}',
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          key: const ValueKey<String>('compress_savings_badge'),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: cs.outline),
           ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
-            decoration: BoxDecoration(
-              color: cs.primary,
-              borderRadius: BorderRadius.circular(999),
-            ),
+          child: Row(
+            children: [
+              Icon(Icons.compress_rounded, size: 18, color: cs.primary),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  '${PdfGenerator.formatBytes(orig)} → ${PdfGenerator.formatBytes(out)}',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
+                decoration: BoxDecoration(
+                  color: cs.primary,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  pctLabel,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: cs.onPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (out >= orig)
+          Padding(
+            padding: const EdgeInsets.only(top: 6, left: 2, right: 2),
             child: Text(
-              pctLabel,
+              l10n.compressedNotSmaller,
               style: TextStyle(
                 fontSize: 12,
-                fontWeight: FontWeight.w800,
-                color: cs.onPrimary,
+                color: cs.onSurface.withAlpha(170),
+                height: 1.35,
               ),
             ),
           ),
-        ],
-      ),
+      ],
     );
   }
 
@@ -421,9 +468,9 @@ class _PdfQuickActionScreenState extends State<PdfQuickActionScreen> {
                             widget.source.pageImages[idx],
                             fit: BoxFit.cover,
                           ),
-                          Positioned(
+                          PositionedDirectional(
                             top: 6,
-                            right: 6,
+                            end: 6,
                             child: Container(
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 6, vertical: 2),
@@ -516,7 +563,7 @@ class _PdfQuickActionScreenState extends State<PdfQuickActionScreen> {
                               ),
                               const SizedBox(height: 12),
                             ] else if (_compressedSize != null) ...[
-                              _buildSavingsBadge(cs),
+                              _buildSavingsBadge(cs, l10n),
                               const SizedBox(height: 14),
                             ],
                             for (final tier in PdfCompressTier.values) ...[
@@ -669,11 +716,8 @@ class _PdfQuickActionScreenState extends State<PdfQuickActionScreen> {
                               key: const ValueKey<String>('protect_pdf_password'),
                               controller: _passwordCtrl,
                               obscureText: _obscurePassword,
-                              onChanged: (_) {
-                                if (_passwordError != null) {
-                                  setState(() => _passwordError = null);
-                                }
-                              },
+                              onChanged: (_) =>
+                                  setState(() => _passwordError = null),
                               decoration: InputDecoration(
                                 labelText: l10n.passwordProtect,
                                 hintText: l10n.passwordHint,
@@ -710,6 +754,19 @@ class _PdfQuickActionScreenState extends State<PdfQuickActionScreen> {
                                 ),
                               ),
                             ),
+                            if (!Platform.isAndroid &&
+                                PdfEncryptor.hasNonLatin1Chars(
+                                    _passwordCtrl.text)) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                l10n.rc4AsciiPasswordHint,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: cs.error,
+                                  height: 1.35,
+                                ),
+                              ),
+                            ],
                             if (_working) ...[
                               const SizedBox(height: 14),
                               Text(

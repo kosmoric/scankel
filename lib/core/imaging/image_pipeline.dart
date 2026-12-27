@@ -99,9 +99,11 @@ class ImagePipeline {
     });
   }
 
-  /// Runs pure-Dart multi-channel document edge detection off the UI thread.
-  /// (On Android, primary scanning uses Google ML Kit Document Scanner.)
-  static Future<EdgeDetectionResult> detectEdges(Uint8List imageBytes) {
+  /// Runs native Android DocCornerNet edge detection when available, falling
+  /// back to pure-Dart multi-channel document edge detection off the UI thread.
+  static Future<EdgeDetectionResult> detectEdges(Uint8List imageBytes) async {
+    final native = await NativeFastImage.detectCornersBytes(imageBytes);
+    if (native != null) return native;
     return Isolate.run(() => EdgeDetector.detectFromBytes(imageBytes));
   }
 
@@ -140,6 +142,8 @@ class ImagePipeline {
       if (decoded == null) {
         return WarpedBaseBundle(warpedBaseJpg: originalBytes);
       }
+      final needsOrient = decoded.exif.imageIfd.hasOrientation &&
+          decoded.exif.imageIfd.orientation != 1;
       var base = img.bakeOrientation(decoded);
       var quad = QuadPoints.fromJson(quadJson);
       if (quad.isFullFrame) {
@@ -166,10 +170,11 @@ class ImagePipeline {
               : img.copyResize(base, height: previewMaxDim, interpolation: img.Interpolation.linear);
         }
       }
-      final baseJpg =
-          quad.isFullFrame && math.max(decoded.width, decoded.height) <= previewMaxDim
-              ? originalBytes
-              : Uint8List.fromList(img.encodeJpg(base, quality: 90));
+      final baseJpg = !needsOrient &&
+              quad.isFullFrame &&
+              math.max(decoded.width, decoded.height) <= previewMaxDim
+          ? originalBytes
+          : Uint8List.fromList(img.encodeJpg(base, quality: 90));
       return WarpedBaseBundle(warpedBaseJpg: baseJpg, detectedQuad: quad);
     });
   }
@@ -292,6 +297,8 @@ class ImagePipeline {
         );
       }
 
+      final needsOrient = decoded.exif.imageIfd.hasOrientation &&
+          decoded.exif.imageIfd.orientation != 1;
       var base = img.bakeOrientation(decoded);
       var quad = QuadPoints.fromJson(quadJson);
       if (quad.isFullFrame) {
@@ -320,7 +327,9 @@ class ImagePipeline {
       }
 
       final fp = FilterParams.fromJson(filterJson);
-      final baseJpg = quad.isFullFrame && math.max(decoded.width, decoded.height) <= previewMaxDim
+      final baseJpg = !needsOrient &&
+              quad.isFullFrame &&
+              math.max(decoded.width, decoded.height) <= previewMaxDim
           ? originalBytes
           : Uint8List.fromList(img.encodeJpg(base, quality: 90));
 

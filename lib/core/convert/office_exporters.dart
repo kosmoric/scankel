@@ -216,23 +216,31 @@ class OfficeExporters {
     return name;
   }
 
-  /// Generates a valid OOXML `.xlsx` Excel workbook using inline strings.
+  /// Generates a valid OOXML `.xlsx` Excel workbook using inline strings,
+  /// setting `rightToLeft="1"` on the worksheet view whenever Arabic/Kurdish
+  /// RTL text is detected or [forceRtl] is requested.
   static Future<Uint8List> buildXlsx({
     required List<String> pageTexts,
     String sheetName = 'Scanned Data',
+    bool forceRtl = false,
   }) {
-    return Isolate.run(() => _buildXlsxSync(pageTexts, sheetName));
+    return Isolate.run(() => _buildXlsxSync(pageTexts, sheetName, forceRtl));
   }
 
-  static Uint8List _buildXlsxSync(List<String> pageTexts, String sheetName) {
-    final safeSheet = _xmlEscape(
-      sheetName
-          .replaceAll(RegExp(r'[:\\/?*\[\]]+'), ' ')
-          .trim()
-          .padRight(1)
-          .substring(0, math.min(31, math.max(1, sheetName.trim().length))),
-    );
+  static Uint8List _buildXlsxSync(
+    List<String> pageTexts,
+    String sheetName,
+    bool forceRtl,
+  ) {
+    final cleaned = sheetName
+        .replaceAll(RegExp(r'[:\\/?*\[\]]+'), ' ')
+        .trim();
+    final bounded = cleaned.isEmpty
+        ? 'Sheet1'
+        : cleaned.substring(0, math.min(31, cleaned.length));
+    final safeSheet = _xmlEscape(bounded);
     final rows = parseTableRows(pageTexts);
+    final isRtlSheet = forceRtl || pageTexts.any(_hasRtl);
 
     final archive = Archive();
     _addUtf8File(
@@ -314,12 +322,16 @@ class OfficeExporters {
       sheetData.write('</row>');
     }
 
+    final sheetViewsXml = isRtlSheet
+        ? '  <sheetViews><sheetView tabSelected="1" rightToLeft="1" workbookViewId="0"/></sheetViews>\n'
+        : '';
+
     _addUtf8File(
       archive,
       'xl/worksheets/sheet1.xml',
       '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <sheetData>$sheetData</sheetData>
+$sheetViewsXml  <sheetData>$sheetData</sheetData>
 </worksheet>''',
     );
 

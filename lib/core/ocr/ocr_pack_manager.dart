@@ -2,6 +2,55 @@ import 'dart:async';
 import 'dart:io';
 import 'package:path/path.dart' as p;
 
+/// Thrown when the user cancels an in-flight OCR language pack download.
+class OcrDownloadCancelledException implements Exception {
+  const OcrDownloadCancelledException();
+  @override
+  String toString() => 'Download cancelled.';
+}
+
+/// Thrown when the device is offline or cannot reach GitHub to download an OCR pack.
+class OcrOfflineException implements Exception {
+  final String detail;
+  const OcrOfflineException(this.detail);
+  @override
+  String toString() => detail;
+}
+
+/// Cooperative cancellation handle for [OcrPackManager.downloadPack].
+class OcrDownloadCancelToken {
+  bool _cancelled = false;
+  void Function()? _onCancel;
+
+  bool get isCancelled => _cancelled;
+
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    final cb = _onCancel;
+    _onCancel = null;
+    if (cb != null) {
+      try {
+        cb();
+      } catch (_) {}
+    }
+  }
+
+  void _attach(void Function() onCancel) {
+    if (_cancelled) {
+      try {
+        onCancel();
+      } catch (_) {}
+      return;
+    }
+    _onCancel = onCancel;
+  }
+
+  void _detach() {
+    _onCancel = null;
+  }
+}
+
 /// Metadata for an on-demand offline Tesseract 5 (`tessdata_fast`, Apache-2.0) language pack.
 class OcrLanguagePack {
   /// Stable pack identifier (`'eng'`, `'ara'`, `'ckb'`).
@@ -35,7 +84,7 @@ class OcrLanguagePack {
 /// `<appDocuments>/ArgonScannerData/tessdata/` (outside `cache/`).
 ///
 /// Base APK stays lightweight; users optionally download only the language
-/// packs they need (and can delete them anytime).
+/// packs they need (and can cancel downloads or delete packs anytime).
 class OcrPackManager {
   OcrPackManager._();
 
@@ -153,13 +202,40 @@ class OcrPackManager {
     return map;
   }
 
-  /// Downloads [pack] atomically to `<tessdataDir>/<fileName>` via a `.part` temp file.
+  /// Validates that the downloaded binary header is not an HTML/JSON error page
+  /// and meets the minimum realistic size for a Tesseract `.traineddata` model.
+  static Future<bool> validatePackFile(File file) async {
+    if (!await file.exists()) return false;
+    final len = await file.length();
+    if (len < 100 * 1024) return false;
+    final raf = await file.open();
+    try {
+      final head = await raf.read(16);
+      if (head.length < 8) return false;
+      // Reject HTML/XML/JSON error responses disguised as downloads.
+      final first = head[0];
+      if (first == 0x3C /* '<' */ || first == 0x7B /* '{' */) {
+        return false;
+      }
+      return true;
+    } finally {
+      await raf.close();
+    }
+  }
+
+  /// Downloads [pack] atomically to `<tessdataDir>/<fileName>` via a `.part` temp file,
+  /// supporting cooperative cancellation via [cancelToken] and clean offline errors.
   static Future<File> downloadPack({
     required Directory tessdataDir,
     required OcrLanguagePack pack,
     void Function(int receivedBytes, int totalBytes)? onProgress,
+    OcrDownloadCancelToken? cancelToken,
     HttpClient? httpClient,
   }) async {
+    if (cancelToken?.isCancelled == true) {
+      throw const OcrDownloadCancelledException();
+    }
+
     await tessdataDir.create(recursive: true);
     final target = packFile(tessdataDir, pack);
     final part = File('${target.path}.part');
@@ -167,12 +243,27 @@ class OcrPackManager {
       await part.delete();
     }
 
+    final ownsClient = httpClient == null;
     final client = httpClient ?? HttpClient();
-    client.connectionTimeout = const Duration(seconds: 20);
+    client.connectionTimeout = const Duration(seconds: 18);
+    cancelToken?._attach(() {
+      if (ownsClient) {
+        client.close(force: true);
+      }
+    });
+
     try {
-      final req = await client.getUrl(Uri.parse(pack.downloadUrl));
-      req.headers.set(HttpHeaders.userAgentHeader, 'Scankel-OfflineOCR/1.1');
-      final res = await req.close();
+      final req = await client
+          .getUrl(Uri.parse(pack.downloadUrl))
+          .timeout(const Duration(seconds: 20));
+      if (cancelToken?.isCancelled == true) {
+        throw const OcrDownloadCancelledException();
+      }
+      req.headers.set(HttpHeaders.userAgentHeader, 'Scankel-OfflineOCR/1.1.2');
+      final res = await req.close().timeout(const Duration(seconds: 25));
+      if (cancelToken?.isCancelled == true) {
+        throw const OcrDownloadCancelledException();
+      }
       if (res.statusCode != HttpStatus.ok) {
         throw HttpException(
           'Failed to download ${pack.fileName} (HTTP ${res.statusCode}).',
@@ -185,6 +276,9 @@ class OcrPackManager {
       final sink = part.openWrite();
       try {
         await for (final chunk in res) {
+          if (cancelToken?.isCancelled == true) {
+            throw const OcrDownloadCancelledException();
+          }
           sink.add(chunk);
           received += chunk.length;
           onProgress?.call(received, total);
@@ -194,26 +288,68 @@ class OcrPackManager {
         await sink.close();
       }
 
-      if (received < 100 * 1024) {
+      if (cancelToken?.isCancelled == true) {
+        throw const OcrDownloadCancelledException();
+      }
+
+      if (received < 100 * 1024 || !(await validatePackFile(part))) {
         if (await part.exists()) await part.delete();
         throw const FormatException(
           'Downloaded OCR language pack is incomplete or corrupted.',
         );
       }
 
-      if (await target.exists()) {
-        await target.delete();
-      }
       return await part.rename(target.path);
-    } catch (e) {
+    } on OcrDownloadCancelledException {
       if (await part.exists()) {
         try {
           await part.delete();
         } catch (_) {}
       }
       rethrow;
+    } on SocketException catch (e) {
+      if (await part.exists()) {
+        try {
+          await part.delete();
+        } catch (_) {}
+      }
+      if (cancelToken?.isCancelled == true) {
+        throw const OcrDownloadCancelledException();
+      }
+      throw OcrOfflineException(e.message);
+    } on TimeoutException catch (e) {
+      if (await part.exists()) {
+        try {
+          await part.delete();
+        } catch (_) {}
+      }
+      if (cancelToken?.isCancelled == true) {
+        throw const OcrDownloadCancelledException();
+      }
+      throw OcrOfflineException(e.message ?? 'Connection timed out.');
+    } on HandshakeException catch (e) {
+      if (await part.exists()) {
+        try {
+          await part.delete();
+        } catch (_) {}
+      }
+      if (cancelToken?.isCancelled == true) {
+        throw const OcrDownloadCancelledException();
+      }
+      throw OcrOfflineException(e.message);
+    } catch (_) {
+      if (await part.exists()) {
+        try {
+          await part.delete();
+        } catch (_) {}
+      }
+      if (cancelToken?.isCancelled == true) {
+        throw const OcrDownloadCancelledException();
+      }
+      rethrow;
     } finally {
-      if (httpClient == null) {
+      cancelToken?._detach();
+      if (ownsClient) {
         client.close(force: true);
       }
     }

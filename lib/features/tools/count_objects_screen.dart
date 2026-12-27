@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import '../../core/imaging/advanced_tools.dart';
 import '../../core/l10n/app_localizations.dart';
@@ -27,11 +28,19 @@ class _CountObjectsScreenState extends State<CountObjectsScreen> {
   final List<NormPoint> _points = [];
   bool _detectDark = true;
   double _sensitivity = 0.5;
+  double _aspectRatio = 0.75;
   bool _working = false;
 
   @override
   void initState() {
     super.initState();
+    ui.decodeImageFromList(widget.imageBytes, (ui.Image decoded) {
+      final ratio = decoded.width / math.max(1, decoded.height);
+      decoded.dispose();
+      if (mounted && ratio.isFinite && ratio > 0) {
+        setState(() => _aspectRatio = ratio);
+      }
+    });
     _autoDetect();
   }
 
@@ -80,7 +89,7 @@ class _CountObjectsScreenState extends State<CountObjectsScreen> {
     });
   }
 
-  Future<void> _exportAnnotated() async {
+  Future<void> _exportAnnotated({required bool share}) async {
     setState(() => _working = true);
     try {
       final out = await AdvancedTools.bakeCountMarkers(
@@ -94,7 +103,7 @@ class _CountObjectsScreenState extends State<CountObjectsScreen> {
         fileName: '${widget.title}_count_${_points.length}',
         ext: 'jpg',
         mimeType: 'image/jpeg',
-        share: true,
+        share: share,
         shareText: 'Count: ${_points.length}',
       );
     } finally {
@@ -129,9 +138,14 @@ class _CountObjectsScreenState extends State<CountObjectsScreen> {
             ),
           ),
           IconButton(
+            tooltip: l10n.save,
+            icon: const Icon(Icons.save_alt_outlined),
+            onPressed: _working ? null : () => _exportAnnotated(share: false),
+          ),
+          IconButton(
             tooltip: l10n.share,
             icon: const Icon(Icons.ios_share_outlined),
-            onPressed: _working ? null : _exportAnnotated,
+            onPressed: _working ? null : () => _exportAnnotated(share: true),
           ),
         ],
       ),
@@ -141,23 +155,42 @@ class _CountObjectsScreenState extends State<CountObjectsScreen> {
             child: Center(
               child: Padding(
                 padding: const EdgeInsets.all(14),
-                child: FittedBox(
-                  fit: BoxFit.contain,
-                  child: Builder(
-                    builder: (boxCtx) => GestureDetector(
-                      onTapUp: (d) {
-                        final box = boxCtx.findRenderObject() as RenderBox?;
-                        if (box != null) _handleTap(d.localPosition, box.size);
-                      },
-                      child: Stack(
-                        children: [
-                          Image.memory(widget.imageBytes, gaplessPlayback: true),
-                          Positioned.fill(
-                            child: CustomPaint(
-                              painter: _CountOverlayPainter(_points),
+                child: AspectRatio(
+                  aspectRatio: _aspectRatio,
+                  child: LayoutBuilder(
+                    builder: (_, constraints) => GestureDetector(
+                      onTapUp: (d) =>
+                          _handleTap(d.localPosition, constraints.biggest),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Image.memory(
+                              widget.imageBytes,
+                              fit: BoxFit.fill,
+                              gaplessPlayback: true,
                             ),
-                          ),
-                        ],
+                            Positioned.fill(
+                              child: CustomPaint(
+                                painter: _CountOverlayPainter(_points),
+                              ),
+                            ),
+                            if (_working)
+                              Center(
+                                child: Container(
+                                  padding: const EdgeInsets.all(16),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black54,
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  child: const CircularProgressIndicator(
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -235,7 +268,7 @@ class _CountOverlayPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final radius = (math.min(size.width, size.height) * 0.024).clamp(10.0, 22.0);
+    final radius = (math.min(size.width, size.height) * 0.042).clamp(11.0, 17.0);
     for (int i = 0; i < points.length; i++) {
       final center = Offset(points[i].x * size.width, points[i].y * size.height);
       canvas.drawCircle(center, radius, Paint()..color = const Color(0xE609090B));

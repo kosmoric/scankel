@@ -78,6 +78,7 @@ class PdfGenerator {
     }
 
     final doc = pw.Document(
+      version: PdfVersion.pdf_1_4,
       title: title,
       creator: AppConstants.appName,
       producer: AppConstants.appName,
@@ -127,6 +128,7 @@ class PdfGenerator {
     void Function(double progress, int currentPage, int totalPages)? onProgress,
   }) async {
     final doc = pw.Document(
+      version: PdfVersion.pdf_1_4,
       title: title,
       creator: AppConstants.appName,
       producer: AppConstants.appName,
@@ -350,37 +352,75 @@ class PdfGenerator {
     );
   }
 
+  /// O(1) header dimension parser for JPEG / PNG / BMP / WebP so adding pages
+  /// to a PDF never runs a full pure-Dart JPEG decode on the main UI thread.
+  static ({int width, int height})? readImageDimensions(Uint8List bytes) {
+    if (bytes.length < 16) return null;
+
+    // PNG: 89 50 4E 47 0D 0A 1A 0A, IHDR width/height at offsets 16..23.
+    if (bytes.length >= 24 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47) {
+      final bd = ByteData.sublistView(bytes, 16, 24);
+      final w = bd.getUint32(0, Endian.big);
+      final h = bd.getUint32(4, Endian.big);
+      if (w > 0 && h > 0) return (width: w, height: h);
+    }
+
+    // JPEG: FF D8 ... walk markers to SOF0..SOF15 (excluding DHT/DAC/JPG).
+    if (bytes[0] == 0xFF && bytes[1] == 0xD8) {
+      int pos = 2;
+      while (pos + 4 < bytes.length) {
+        if (bytes[pos] != 0xFF) {
+          pos++;
+          continue;
+        }
+        while (pos < bytes.length && bytes[pos] == 0xFF) {
+          pos++;
+        }
+        if (pos >= bytes.length) break;
+        final marker = bytes[pos++];
+        if (marker == 0xD9 || marker == 0xDA) break; // EOI / SOS
+        if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7)) continue;
+        if (pos + 2 > bytes.length) break;
+        final segLen = (bytes[pos] << 8) | bytes[pos + 1];
+        if (segLen < 2 || pos + segLen > bytes.length) break;
+
+        final isSof = (marker >= 0xC0 && marker <= 0xC3) ||
+            (marker >= 0xC5 && marker <= 0xC7) ||
+            (marker >= 0xC9 && marker <= 0xCB) ||
+            (marker >= 0xCD && marker <= 0xCF);
+        if (isSof && pos + 7 < bytes.length) {
+          final h = (bytes[pos + 3] << 8) | bytes[pos + 4];
+          final w = (bytes[pos + 5] << 8) | bytes[pos + 6];
+          if (w > 0 && h > 0) return (width: w, height: h);
+        }
+        pos += segLen;
+      }
+    }
+
+    // BMP: 'BM', signed 32-bit LE width/height at offsets 18..25.
+    if (bytes.length >= 26 && bytes[0] == 0x42 && bytes[1] == 0x4D) {
+      final bd = ByteData.sublistView(bytes, 18, 26);
+      final w = bd.getInt32(0, Endian.little).abs();
+      final h = bd.getInt32(4, Endian.little).abs();
+      if (w > 0 && h > 0) return (width: w, height: h);
+    }
+
+    return null;
+  }
+
   static void _addStandardPage(
     pw.Document doc,
     Uint8List imgBytes, {
     required bool fitToImage,
   }) {
-    final mem = pw.MemoryImage(imgBytes);
-    final decoded = img.decodeImage(imgBytes);
-    final isLandscape = decoded != null && decoded.width > decoded.height;
-
-    PdfPageFormat format;
-    if (fitToImage && decoded != null) {
-      // Map longest side to A4 long edge while preserving exact aspect ratio.
-      final ratio = decoded.width / decoded.height;
-      final w = isLandscape
-          ? PdfPageFormat.a4.height
-          : PdfPageFormat.a4.width;
-      final h = w / ratio;
-      format = PdfPageFormat(w, h, marginAll: 0);
-    } else {
-      format = isLandscape ? PdfPageFormat.a4.landscape : PdfPageFormat.a4;
-    }
-
-    doc.addPage(
-      pw.Page(
-        pageFormat: format,
-        margin: pw.EdgeInsets.zero,
-        build: (_) => pw.Center(
-          child: pw.Image(mem, fit: pw.BoxFit.contain),
-        ),
-      ),
-    );
+    final dims = readImageDimensions(imgBytes);
+    final w = dims?.width ?? 0;
+    final h = dims?.height ?? 0;
+    _addStandardPageWithSize(doc, imgBytes, w, h, fitToImage: fitToImage);
   }
 
   /// Human-readable file size formatter (e.g. "412 KB", "2.4 MB").

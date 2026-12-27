@@ -122,9 +122,10 @@ class _SignaturePadScreenState extends State<SignaturePadScreen> {
       if (widget.pickMode) {
         Navigator.of(context).pop<SavedSignature>(sig);
       } else {
+        final l10n = AppLocalizations.of(context);
         setState(() => _strokes.clear());
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Signature saved locally.')),
+          SnackBar(content: Text(l10n.signatureSaved)),
         );
       }
     } finally {
@@ -265,10 +266,13 @@ class _SignaturePadScreenState extends State<SignaturePadScreen> {
           FilledButton.icon(
             onPressed: (_strokes.isEmpty || _saving) ? null : _saveDrawnSignature,
             icon: _saving
-                ? const SizedBox(
+                ? SizedBox(
                     width: 16,
                     height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: cs.onPrimary,
+                    ),
                   )
                 : const Icon(Icons.check),
             label: Text(l10n.save),
@@ -317,13 +321,25 @@ class _SignaturePadScreenState extends State<SignaturePadScreen> {
                               ? Image.file(file, fit: BoxFit.contain)
                               : const Icon(Icons.broken_image_outlined),
                         ),
-                        Positioned(
+                        PositionedDirectional(
                           top: -4,
-                          right: -4,
+                          end: -4,
                           child: IconButton(
                             iconSize: 18,
                             color: Colors.black54,
-                            onPressed: () => ctrl.deleteSignature(sig.id),
+                            onPressed: () async {
+                              final ok = await showConfirmDialog(
+                                context,
+                                title: l10n.delete,
+                                message: l10n.deleteSignatureConfirm,
+                                confirmLabel: l10n.delete,
+                                cancelLabel: l10n.cancel,
+                                destructive: true,
+                              );
+                              if (ok) {
+                                await ctrl.deleteSignature(sig.id);
+                              }
+                            },
                             icon: const Icon(Icons.delete_outline),
                           ),
                         ),

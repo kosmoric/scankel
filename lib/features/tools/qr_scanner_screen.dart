@@ -51,7 +51,10 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
   Future<void> _scanFromCamera() async {
     final shots = await Navigator.of(context).push<List<Uint8List>>(
       MaterialPageRoute(
-        builder: (_) => const CameraScanScreen(initialAutoCapture: false),
+        builder: (_) => const CameraScanScreen(
+          singleShot: true,
+          initialAutoCapture: false,
+        ),
       ),
     );
     if (shots == null || shots.isEmpty || !mounted) return;
@@ -230,17 +233,38 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                 ),
               ),
               const SizedBox(height: 14),
-              FilledButton.tonalIcon(
-                onPressed: () => ToolSourcePicker.saveOrShareBytes(
-                  context: context,
-                  bytes: _generatedPng!,
-                  fileName: 'ScankelQR',
-                  ext: 'png',
-                  mimeType: 'image/png',
-                  share: true,
-                ),
-                icon: const Icon(Icons.ios_share_outlined, size: 18),
-                label: Text(l10n.share),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => ToolSourcePicker.saveOrShareBytes(
+                        context: context,
+                        bytes: _generatedPng!,
+                        fileName: 'ScankelQR',
+                        ext: 'png',
+                        mimeType: 'image/png',
+                        share: false,
+                      ),
+                      icon: const Icon(Icons.save_alt_outlined, size: 18),
+                      label: Text(l10n.save),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton.tonalIcon(
+                      onPressed: () => ToolSourcePicker.saveOrShareBytes(
+                        context: context,
+                        bytes: _generatedPng!,
+                        fileName: 'ScankelQR',
+                        ext: 'png',
+                        mimeType: 'image/png',
+                        share: true,
+                      ),
+                      icon: const Icon(Icons.ios_share_outlined, size: 18),
+                      label: Text(l10n.share),
+                    ),
+                  ),
+                ],
               ),
             ],
           ],

@@ -14,7 +14,6 @@ class ScankelApp extends StatelessWidget {
   Widget build(BuildContext context) {
     final ctrl = context.watch<AppController>();
     final locale = ctrl.resolvedLocale;
-    final isRtl = locale.languageCode == 'ar' || locale.languageCode == 'ckb';
 
     return MaterialApp(
       title: AppConstants.appName,
@@ -33,6 +32,10 @@ class ScankelApp extends StatelessWidget {
         GlobalCupertinoLocalizations.delegate,
       ],
       builder: (context, child) {
+        final effectiveCode = locale?.languageCode ??
+            Localizations.maybeLocaleOf(context)?.languageCode ??
+            'en';
+        final isRtl = effectiveCode == 'ar' || effectiveCode == 'ckb';
         return Directionality(
           textDirection: isRtl ? TextDirection.rtl : TextDirection.ltr,
           child: child ?? const SizedBox.shrink(),

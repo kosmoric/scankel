@@ -9,6 +9,7 @@ import '../../core/imaging/image_pipeline.dart';
 import '../../core/l10n/app_localizations.dart';
 import '../../core/models/document_model.dart';
 import '../../core/models/filter_params.dart';
+import '../../core/pdf/pdf_encryptor.dart';
 import '../../core/pdf/pdf_generator.dart';
 import '../../core/state/app_controller.dart';
 import '../../ui/widgets/glass_surface.dart';
@@ -37,7 +38,8 @@ class ExportSheet extends StatefulWidget {
 
 class _ExportSheetState extends State<ExportSheet> {
   ExportFormat _format = ExportFormat.pdf;
-  late PdfCompressTier _tier;
+  /// `null` represents true full-resolution Original (zero downscaling).
+  PdfCompressTier? _tier;
   bool _enablePassword = false;
   final TextEditingController _passwordCtrl = TextEditingController();
   final TextEditingController _confirmCtrl = TextEditingController();
@@ -50,7 +52,12 @@ class _ExportSheetState extends State<ExportSheet> {
   @override
   void initState() {
     super.initState();
-    _tier = context.read<AppController>().settings.defaultCompression.asTier;
+    final def = context.read<AppController>().settings.defaultCompression;
+    _tier = switch (def) {
+      PdfCompression.original => null,
+      PdfCompression.medium => PdfCompressTier.balanced,
+      PdfCompression.small => PdfCompressTier.high,
+    };
   }
 
   Future<void> _openDedicatedPdfTool(PdfQuickActionKind kind) async {
@@ -112,6 +119,7 @@ class _ExportSheetState extends State<ExportSheet> {
         final pdfBytes = await PdfGenerator.buildPdf(
           pageImages: pageBytes,
           title: widget.document.title,
+          compression: PdfCompression.original,
           tier: _tier,
           isIdCard: widget.document.isIdCard,
           idCardCutBorder: ctrl.settings.idCardCutBorder,
@@ -132,16 +140,17 @@ class _ExportSheetState extends State<ExportSheet> {
           return;
         }
 
-        final savedUri = await FilePicker.saveFile(
-          dialogTitle: 'Save PDF',
-          fileName: '$safeBase.pdf',
+        if (!mounted) return;
+        final saved = await ToolSourcePicker.saveOrShareBytes(
+          context: context,
           bytes: pdfBytes,
+          fileName: safeBase,
+          ext: 'pdf',
           mimeType: 'application/pdf',
-          windowsOptions: const WindowsOptions(saveExtensions: ['pdf']),
-          linuxOptions: const LinuxOptions(saveExtensions: ['pdf']),
+          share: false,
         );
 
-        if (savedUri == null) {
+        if (!saved) {
           if (mounted) setState(() => _exporting = false);
           return;
         }
@@ -186,13 +195,15 @@ class _ExportSheetState extends State<ExportSheet> {
         }
 
         int totalBytes = 0;
+        final maxEdge = _tier?.maxLongEdge ?? 0;
+        final quality = _tier?.jpegQuality ?? 95;
         for (int i = 0; i < widget.document.pages.length; i++) {
           final page = widget.document.pages[i];
           final raw = await ctrl.repository.readProcessedBytes(page);
           final outBytes = await ImagePipeline.encodeForExport(
             sourceBytes: raw,
-            maxLongEdge: _tier.maxLongEdge,
-            jpegQuality: _tier.jpegQuality,
+            maxLongEdge: maxEdge,
+            jpegQuality: quality,
             asPng: asPng,
           );
           totalBytes += outBytes.length;
@@ -206,15 +217,16 @@ class _ExportSheetState extends State<ExportSheet> {
             await f.writeAsBytes(outBytes, flush: true);
             exportedFiles.add(f);
           } else {
-            final savedUri = await FilePicker.saveFile(
-              dialogTitle: '${l10n.save} ${ext.toUpperCase()}',
-              fileName: fileName,
+            if (!mounted) return;
+            final saved = await ToolSourcePicker.saveOrShareBytes(
+              context: context,
               bytes: outBytes,
+              fileName: p.basenameWithoutExtension(fileName),
+              ext: ext,
               mimeType: mime,
-              windowsOptions: WindowsOptions(saveExtensions: [ext]),
-              linuxOptions: LinuxOptions(saveExtensions: [ext]),
+              share: false,
             );
-            if (savedUri == null) {
+            if (!saved) {
               if (mounted) setState(() => _exporting = false);
               return;
             }
@@ -323,32 +335,28 @@ class _ExportSheetState extends State<ExportSheet> {
                   style: const TextStyle(
                       fontSize: 13, fontWeight: FontWeight.w600)),
               const SizedBox(height: 8),
-              SegmentedButton<PdfCompressTier>(
-                segments: [
-                  ButtonSegment(
-                    value: PdfCompressTier.light,
-                    label: Text(l10n.tierLight,
-                        maxLines: 1, overflow: TextOverflow.ellipsis),
-                  ),
-                  ButtonSegment(
-                    value: PdfCompressTier.balanced,
-                    label: Text(l10n.tierBalanced,
-                        maxLines: 1, overflow: TextOverflow.ellipsis),
-                  ),
-                  ButtonSegment(
-                    value: PdfCompressTier.high,
-                    label: Text(l10n.tierHigh,
-                        maxLines: 1, overflow: TextOverflow.ellipsis),
-                  ),
-                  ButtonSegment(
-                    value: PdfCompressTier.maximum,
-                    label: Text(l10n.tierMaximum,
-                        maxLines: 1, overflow: TextOverflow.ellipsis),
-                  ),
-                ],
-                selected: {_tier},
-                showSelectedIcon: false,
-                onSelectionChanged: (s) => setState(() => _tier = s.first),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final entry in <(PdfCompressTier?, String)>[
+                      (null, l10n.tierOriginal),
+                      (PdfCompressTier.light, l10n.tierLight),
+                      (PdfCompressTier.balanced, l10n.tierBalanced),
+                      (PdfCompressTier.high, l10n.tierHigh),
+                      (PdfCompressTier.maximum, l10n.tierMaximum),
+                    ])
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 8),
+                        child: ChoiceChip(
+                          label: Text(entry.$2),
+                          selected: _tier == entry.$1,
+                          showCheckmark: false,
+                          onSelected: (_) => setState(() => _tier = entry.$1),
+                        ),
+                      ),
+                  ],
+                ),
               ),
               if (_format == ExportFormat.pdf) ...[
                 const SizedBox(height: 12),
@@ -389,11 +397,7 @@ class _ExportSheetState extends State<ExportSheet> {
                   TextField(
                     controller: _passwordCtrl,
                     obscureText: _obscure,
-                    onChanged: (_) {
-                      if (_passwordError != null) {
-                        setState(() => _passwordError = null);
-                      }
-                    },
+                    onChanged: (_) => setState(() => _passwordError = null),
                     decoration: InputDecoration(
                       hintText: l10n.passwordHint,
                       suffixIcon: IconButton(
@@ -429,6 +433,19 @@ class _ExportSheetState extends State<ExportSheet> {
                       ),
                     ),
                   ),
+                  if (!Platform.isAndroid &&
+                      PdfEncryptor.hasNonLatin1Chars(_passwordCtrl.text))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        l10n.rc4AsciiPasswordHint,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: cs.error,
+                          height: 1.35,
+                        ),
+                      ),
+                    ),
                 ],
               ],
               if (_status != null) ...[

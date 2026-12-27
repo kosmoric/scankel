@@ -87,6 +87,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _handleScan({
     bool forceManualCamera = false,
     bool useGoogleScanner = false,
+    bool initialBatchMode = false,
   }) async {
     if (Platform.isLinux && !forceManualCamera) {
       await _handleImportImages();
@@ -147,6 +148,7 @@ class _HomeScreenState extends State<HomeScreen> {
           initialAutoCapture: autoCap,
           noticeMessage: fallbackNotice,
           openReviewDirectly: true,
+          initialBatchMode: initialBatchMode,
         ),
       ),
     );
@@ -498,6 +500,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   onImportPdf: _handleImportPdf,
                   onImportFiles: _handleImportAny,
                   onExtractText: _handleQuickExtractText,
+                  onBatchScan: () => _handleScan(initialBatchMode: true),
                 ),
               ),
             );
@@ -806,9 +809,9 @@ class _HomeScreenState extends State<HomeScreen> {
                             child: Icon(Icons.description_outlined, size: 32),
                           ),
                         if (_inSelectionMode)
-                          Positioned(
+                          PositionedDirectional(
                             top: 8,
-                            left: 8,
+                            start: 8,
                             child: Container(
                               width: 24,
                               height: 24,
@@ -826,9 +829,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                   : null,
                             ),
                           ),
-                        Positioned(
+                        PositionedDirectional(
                           top: 8,
-                          right: 8,
+                          end: 8,
                           child: Container(
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 7, vertical: 3),
@@ -891,6 +894,19 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  DateFormat _safeDateFormat(String localeCode) {
+    final tag = switch (localeCode) {
+      'ar' => 'ar',
+      'ckb' => 'ar',
+      _ => 'en',
+    };
+    try {
+      return DateFormat.yMMMd(tag);
+    } catch (_) {
+      return DateFormat.yMMMd();
+    }
+  }
+
   /// Mobile Tab 0: Clean scanner Home matching the reference screenshot.
   Widget _buildMobileHomeTab(
     AppController ctrl,
@@ -901,8 +917,9 @@ class _HomeScreenState extends State<HomeScreen> {
       searchQuery: _searchCtrl.text,
       sort: SortOption.dateDesc,
     );
-    final dateFmt = DateFormat.yMMMd();
+    final dateFmt = _safeDateFormat(l10n.locale.languageCode);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bottomInset = MediaQuery.of(context).padding.bottom;
 
     return SafeArea(
       bottom: false,
@@ -1067,7 +1084,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: recentDocs.isEmpty
                         ? Center(
                             child: SingleChildScrollView(
-                              padding: const EdgeInsets.only(bottom: 92),
+                              padding:
+                                  EdgeInsets.only(bottom: 92 + bottomInset),
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
@@ -1143,7 +1161,8 @@ class _HomeScreenState extends State<HomeScreen> {
     ColorScheme cs,
   ) {
     final docs = ctrl.visibleDocuments;
-    final dateFmt = DateFormat.yMMMd();
+    final dateFmt = _safeDateFormat(l10n.locale.languageCode);
+    final bottomInset = MediaQuery.of(context).padding.bottom;
 
     return Scaffold(
       appBar: _inSelectionMode
@@ -1379,13 +1398,16 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           Expanded(
             child: docs.isEmpty
-                ? EmptyState(
-                    icon: Icons.folder_open_outlined,
-                    title: l10n.noDocuments,
-                    subtitle: l10n.noDocumentsSub,
-                    action: OutlinedButton(
-                      onPressed: () => _handleScan(),
-                      child: Text(l10n.scanNewDocs),
+                ? Padding(
+                    padding: EdgeInsets.only(bottom: 112 + bottomInset),
+                    child: EmptyState(
+                      icon: Icons.folder_open_outlined,
+                      title: l10n.noDocuments,
+                      subtitle: l10n.noDocumentsSub,
+                      action: OutlinedButton(
+                        onPressed: () => _handleScan(),
+                        child: Text(l10n.scanNewDocs),
+                      ),
                     ),
                   )
                 : _isListView
@@ -1787,7 +1809,7 @@ class _HomeScreenState extends State<HomeScreen> {
     ColorScheme cs,
   ) {
     final docs = ctrl.visibleDocuments;
-    final dateFmt = DateFormat.yMMMd();
+    final dateFmt = _safeDateFormat(l10n.locale.languageCode);
 
     String activeHeading = l10n.allDocuments;
     if (ctrl.activeFolderId != null) {
@@ -1974,6 +1996,7 @@ class _HomeScreenState extends State<HomeScreen> {
         onImportPdf: _handleImportPdf,
         onImportFiles: _handleImportAny,
         onExtractText: _handleQuickExtractText,
+        onBatchScan: () => _handleScan(initialBatchMode: true),
       ),
       const SettingsScreen(),
     ];

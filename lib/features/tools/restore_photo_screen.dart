@@ -1,8 +1,11 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/imaging/advanced_tools.dart';
 import '../../core/l10n/app_localizations.dart';
+import '../../core/models/filter_params.dart';
 import '../../core/state/app_controller.dart';
 import '../document/document_detail_screen.dart';
 
@@ -30,12 +33,20 @@ class _RestorePhotoScreenState extends State<RestorePhotoScreen> {
   double _sharpness = 0.45;
   double _warmth = 0.0;
   double _divider = 0.5;
+  double _aspectRatio = 0.75;
   Uint8List? _preview;
   bool _working = false;
 
   @override
   void initState() {
     super.initState();
+    ui.decodeImageFromList(widget.imageBytes, (ui.Image decoded) {
+      final ratio = decoded.width / math.max(1, decoded.height);
+      decoded.dispose();
+      if (mounted && ratio.isFinite && ratio > 0) {
+        setState(() => _aspectRatio = ratio);
+      }
+    });
     _renderPreview();
   }
 
@@ -77,6 +88,7 @@ class _RestorePhotoScreenState extends State<RestorePhotoScreen> {
         images: [full],
         title: widget.title,
         autoDetectEdges: false,
+        filters: const [FilterParams(filter: DocumentFilter.original)],
       );
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
@@ -117,54 +129,62 @@ class _RestorePhotoScreenState extends State<RestorePhotoScreen> {
             child: Center(
               child: Padding(
                 padding: const EdgeInsets.all(16),
-                child: LayoutBuilder(
-                  builder: (_, constraints) {
-                    return GestureDetector(
-                      onHorizontalDragUpdate: (d) {
-                        setState(() {
-                          _divider = (d.localPosition.dx / constraints.maxWidth)
-                              .clamp(0.05, 0.95);
-                        });
-                      },
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(14),
-                            child: Stack(
-                              children: [
-                                Image.memory(
-                                  _preview ?? widget.imageBytes,
-                                  fit: BoxFit.contain,
-                                  gaplessPlayback: true,
-                                ),
-                                Positioned.fill(
-                                  child: ClipRect(
-                                    clipper: _LeftClipper(_divider),
-                                    child: Image.memory(
-                                      widget.imageBytes,
-                                      fit: BoxFit.contain,
-                                      gaplessPlayback: true,
+                child: AspectRatio(
+                  aspectRatio: _aspectRatio,
+                  child: LayoutBuilder(
+                    builder: (_, constraints) {
+                      return GestureDetector(
+                        onHorizontalDragUpdate: (d) {
+                          setState(() {
+                            _divider = (d.localPosition.dx /
+                                    math.max(1.0, constraints.maxWidth))
+                                .clamp(0.05, 0.95);
+                          });
+                        },
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(14),
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  Image.memory(
+                                    _preview ?? widget.imageBytes,
+                                    fit: BoxFit.fill,
+                                    gaplessPlayback: true,
+                                  ),
+                                  Positioned.fill(
+                                    child: ClipRect(
+                                      clipper: _LeftClipper(_divider),
+                                      child: Image.memory(
+                                        widget.imageBytes,
+                                        fit: BoxFit.fill,
+                                        gaplessPlayback: true,
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Positioned.fill(
-                            child: CustomPaint(
-                              painter: _CompareLinePainter(
-                                _divider,
-                                accent: cs.primary,
-                                onAccent: cs.onPrimary,
+                                ],
                               ),
                             ),
-                          ),
-                          if (_working) const CircularProgressIndicator(),
-                        ],
-                      ),
-                    );
-                  },
+                            Positioned.fill(
+                              child: IgnorePointer(
+                                child: CustomPaint(
+                                  painter: _CompareLinePainter(
+                                    _divider,
+                                    accent: cs.primary,
+                                    onAccent: cs.onPrimary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (_working)
+                              const Center(child: CircularProgressIndicator()),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
                 ),
               ),
             ),

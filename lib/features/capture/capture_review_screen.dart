@@ -81,10 +81,12 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
   final Map<int, Map<DocumentFilter, Uint8List>> _thumbCache = {};
 
   int _index = 0;
+  int _loadToken = 0;
   bool _enhancing = false;
   bool _sweeping = false;
   bool _comparingOriginal = false;
   bool _ocrBusy = false;
+  bool _finishing = false;
 
   @override
   void initState() {
@@ -136,6 +138,7 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
       '${idx}_${fp.filter.name}_${fp.quarterTurns}';
 
   Future<void> _loadCurrentPage({bool animateSweep = false}) async {
+    final token = ++_loadToken;
     final idx = _index;
     final fp = _filters[idx];
     final key = _previewKey(idx, fp);
@@ -160,21 +163,20 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
         autoDetectQuad: widget.autoDetectQuad,
         previewMaxDim: 2000,
       );
+      if (!mounted || token != _loadToken || idx >= _originals.length) return;
       if (widget.autoDetectQuad &&
           _quads[idx].isFullFrame &&
           !baseBundle.detectedQuad.isFullFrame) {
         _quads[idx] = baseBundle.detectedQuad;
       }
       _warpedBaseCache[idx] = baseBundle.warpedBaseJpg;
-      if (mounted && idx == _index) {
-        setState(() {});
-      }
+      setState(() {});
     }
 
     // Stage 2 (~250–350ms in background while cropped Original is already visible):
     // run GC-Net Enhance + build filter thumbnails, then smoothly wipe-reveal!
     if (!_thumbCache.containsKey(idx)) {
-      if (mounted && idx == _index && !isOriginal && !_enhancing) {
+      if (mounted && token == _loadToken && !isOriginal && !_enhancing) {
         setState(() {
           _enhancing = true;
           if (animateSweep) _sweeping = true;
@@ -187,22 +189,21 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
         filterOrder: _filterOrder,
         previewMaxDim: 2000,
       );
+      if (!mounted || token != _loadToken || idx >= _originals.length) return;
       _previewCache[key] = enh.previewJpg;
       _thumbCache[idx] = enh.thumbnails;
-      if (mounted && idx == _index) {
-        _idleScanCtrl.stop();
-        setState(() => _enhancing = false);
-        if (animateSweep && !isOriginal) {
-          _scanSweepCtrl.forward(from: 0.0);
-        } else if (mounted) {
-          setState(() => _sweeping = false);
-        }
+      _idleScanCtrl.stop();
+      setState(() => _enhancing = false);
+      if (animateSweep && !isOriginal) {
+        _scanSweepCtrl.forward(from: 0.0);
+      } else {
+        setState(() => _sweeping = false);
       }
       return;
     }
 
     if (!_previewCache.containsKey(key)) {
-      if (mounted) {
+      if (mounted && token == _loadToken) {
         setState(() {
           _enhancing = true;
           if (animateSweep) _sweeping = true;
@@ -218,14 +219,62 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
               maxDim: 2000,
               jpegQuality: 90,
             );
+      if (!mounted || token != _loadToken || idx >= _originals.length) return;
       _previewCache[key] = rendered;
-      if (mounted && idx == _index) {
-        _idleScanCtrl.stop();
-        setState(() => _enhancing = false);
-        if (animateSweep) {
-          _scanSweepCtrl.forward(from: 0.0);
+      _idleScanCtrl.stop();
+      setState(() => _enhancing = false);
+      if (animateSweep) {
+        _scanSweepCtrl.forward(from: 0.0);
+      } else {
+        setState(() => _sweeping = false);
+      }
+    } else if (mounted && token == _loadToken && (_enhancing || _sweeping)) {
+      _idleScanCtrl.stop();
+      setState(() {
+        _enhancing = false;
+        _sweeping = false;
+      });
+    }
+  }
+
+  /// Ensures every page — including unvisited Batch pages 2..N and any page
+  /// whose Stage-1 detection is still in flight — has its document quad
+  /// resolved before popping [CaptureReviewResult].
+  Future<void> _handleDone() async {
+    if (_finishing) return;
+    setState(() => _finishing = true);
+    try {
+      if (widget.autoDetectQuad) {
+        for (int i = 0; i < _originals.length; i++) {
+          if (!_quads[i].isFullFrame || _warpedBaseCache.containsKey(i)) {
+            continue;
+          }
+          final baseBundle = await ImagePipeline.prepareWarpedBase(
+            originalBytes: _originals[i],
+            cropQuad: _quads[i],
+            fallbackQuad: _fallbackQuads[i],
+            autoDetectQuad: true,
+            previewMaxDim: 1600,
+          );
+          if (!mounted) return;
+          if (!baseBundle.detectedQuad.isFullFrame) {
+            _quads[i] = baseBundle.detectedQuad;
+          } else if (!_fallbackQuads[i].isFullFrame) {
+            _quads[i] = _fallbackQuads[i];
+          }
+          _warpedBaseCache[i] = baseBundle.warpedBaseJpg;
         }
       }
+      if (!mounted) return;
+      Navigator.of(context).pop(
+        CaptureReviewResult(
+          originalPages: _originals,
+          quads: _quads,
+          filters: _filters,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _finishing = false);
     }
   }
 
@@ -768,6 +817,7 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
                   Expanded(
                     child: TactileScale(
                       pressedScale: 0.95,
+                      enabled: !_finishing,
                       child: SizedBox(
                         height: 44,
                         child: FilledButton(
@@ -779,14 +829,17 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
                             ),
                             padding: EdgeInsets.zero,
                           ),
-                          onPressed: () => Navigator.of(context).pop(
-                            CaptureReviewResult(
-                              originalPages: _originals,
-                              quads: _quads,
-                              filters: _filters,
-                            ),
-                          ),
-                          child: const Icon(Icons.check_rounded, size: 26),
+                          onPressed: _finishing ? null : _handleDone,
+                          child: _finishing
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.2,
+                                    color: Colors.black,
+                                  ),
+                                )
+                              : const Icon(Icons.check_rounded, size: 26),
                         ),
                       ),
                     ),

@@ -609,7 +609,10 @@ class AdvancedTools {
       if (sharpness > 0.05) {
         result = ImageFilters.apply(
           result,
-          FilterParams(sharpness: sharpness * 100.0),
+          FilterParams(
+            filter: DocumentFilter.original,
+            sharpness: sharpness * 100.0,
+          ),
         );
       }
 
@@ -816,7 +819,11 @@ class AdvancedTools {
       if (brightness.abs() > 0.5 || contrast.abs() > 0.5) {
         cropped = ImageFilters.apply(
           cropped,
-          FilterParams(brightness: brightness, contrast: contrast),
+          FilterParams(
+            filter: DocumentFilter.original,
+            brightness: brightness,
+            contrast: contrast,
+          ),
         );
       }
 
@@ -843,7 +850,10 @@ class AdvancedTools {
     final rows = math.max(1, ((format.height - margin * 2 + gap) / (boxH + gap)).floor());
     final mem = pw.MemoryImage(photoBytes);
 
-    final doc = pw.Document(title: 'Scankel ID Photo Sheet');
+    final doc = pw.Document(
+      version: PdfVersion.pdf_1_4,
+      title: 'Scankel ID Photo Sheet',
+    );
     doc.addPage(
       pw.Page(
         pageFormat: format,

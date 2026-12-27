@@ -20,6 +20,8 @@ class LocalRepository {
   List<FolderItem> _folders = [];
   List<SavedSignature> _signatures = [];
   AppSettings _settings = const AppSettings();
+  Future<void> _persistChain = Future<void>.value();
+  int _persistSeq = 0;
 
   LocalRepository(this.paths);
 
@@ -65,8 +67,11 @@ class LocalRepository {
     }
   }
 
-  /// Atomic write: serialize to temp file then rename over index file.
-  Future<void> _persist() async {
+  /// Serialized atomic write: snapshots JSON immediately, writes to a unique
+  /// temp file, and atomically replaces `library_index.json` without deleting
+  /// the live index file first (eliminates both crash-window data loss and
+  /// concurrent `.tmp` collisions).
+  Future<void> _persist() {
     final payload = jsonEncode({
       'schemaVersion': AppConstants.schemaVersion,
       'folders': _folders.map((f) => f.toJson()).toList(),
@@ -74,12 +79,26 @@ class LocalRepository {
       'signatures': _signatures.map((s) => s.toJson()).toList(),
       'settings': _settings.toJson(),
     });
-    final tmp = File('${paths.indexFile.path}.tmp');
-    await tmp.writeAsString(payload, flush: true);
-    if (await paths.indexFile.exists()) {
-      await paths.indexFile.delete();
-    }
-    await tmp.rename(paths.indexFile.path);
+    final seq = ++_persistSeq;
+    final next = _persistChain.catchError((_) {}).then((_) async {
+      await paths.root.create(recursive: true);
+      final tmp = File(
+        '${paths.indexFile.path}.${DateTime.now().microsecondsSinceEpoch}.$seq.tmp',
+      );
+      try {
+        await tmp.writeAsString(payload, flush: true);
+        await tmp.rename(paths.indexFile.path);
+      } catch (_) {
+        if (await tmp.exists()) {
+          try {
+            await tmp.delete();
+          } catch (_) {}
+        }
+        rethrow;
+      }
+    });
+    _persistChain = next;
+    return next;
   }
 
   // ---- Querying ----
@@ -356,5 +375,48 @@ class LocalRepository {
       }
     }
     return total;
+  }
+
+  /// Safely clears ONLY ephemeral cache files inside `temp/` and `exports/`
+  /// (plus optional OS temp directories passed in [extraTempDirs]).
+  ///
+  /// Strictly NEVER deletes user documents (`pages/`, `processed/`, `thumbs/`),
+  /// `library_index.json`, `signatures/`, or downloaded OCR packs (`tessdata/`).
+  /// Returns total bytes freed.
+  Future<int> clearCache({List<Directory> extraTempDirs = const []}) async {
+    int freed = 0;
+
+    Future<void> purgeDirectoryContents(Directory dir, {bool recreate = true}) async {
+      if (!await dir.exists()) {
+        if (recreate) await dir.create(recursive: true);
+        return;
+      }
+      await for (final entity in dir.list(followLinks: false)) {
+        try {
+          if (entity is File) {
+            freed += await entity.length();
+            await entity.delete();
+          } else if (entity is Directory) {
+            await for (final sub in entity.list(recursive: true, followLinks: false)) {
+              if (sub is File) {
+                try {
+                  freed += await sub.length();
+                } catch (_) {}
+              }
+            }
+            await entity.delete(recursive: true);
+          }
+        } catch (_) {}
+      }
+      if (recreate) await dir.create(recursive: true);
+    }
+
+    await purgeDirectoryContents(paths.tempDir, recreate: true);
+    await purgeDirectoryContents(paths.exportsDir, recreate: true);
+
+    for (final extra in extraTempDirs) {
+      await purgeDirectoryContents(extra, recreate: false);
+    }
+    return freed;
   }
 }

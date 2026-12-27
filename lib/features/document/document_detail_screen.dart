@@ -7,9 +7,11 @@ import '../../core/capture/smart_scanner_service.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/l10n/app_localizations.dart';
 import '../../core/models/document_model.dart';
+import '../../core/models/filter_params.dart';
 import '../../core/state/app_controller.dart';
 import '../../ui/widgets/empty_state.dart';
 import '../capture/camera_scan_screen.dart';
+import '../capture/capture_review_screen.dart';
 import '../editor/annotate_screen.dart';
 import '../editor/crop_screen.dart';
 import '../editor/filter_screen.dart';
@@ -187,6 +189,8 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
     if (source == null || !mounted) return;
 
     List<Uint8List>? images;
+    List<QuadPoints?>? quads;
+    List<FilterParams?>? filters;
     var skipAutoCrop = false;
     final autoCap = ctrl.settings.autoCaptureEnabled;
 
@@ -202,22 +206,38 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       } else if (outcome is SmartScanCancelled) {
         return;
       } else if (outcome is SmartScanUnavailable) {
-        images = await Navigator.of(context).push<List<Uint8List>>(
+        final reviewed = await Navigator.of(context).push<CaptureReviewResult>(
           MaterialPageRoute(
             builder: (_) => CameraScanScreen(
               initialAutoCapture: autoCap,
+              openReviewDirectly: true,
               noticeMessage:
                   '${l10n.smartAiScan} unavailable (${outcome.reason}) — ${l10n.manualCamera}.',
             ),
           ),
         );
+        if (reviewed != null) {
+          images = reviewed.originalPages;
+          quads = reviewed.quads;
+          filters = reviewed.filters;
+          skipAutoCrop = true;
+        }
       }
     } else if (source == 'camera') {
-      images = await Navigator.of(context).push<List<Uint8List>>(
+      final reviewed = await Navigator.of(context).push<CaptureReviewResult>(
         MaterialPageRoute(
-          builder: (_) => CameraScanScreen(initialAutoCapture: autoCap),
+          builder: (_) => CameraScanScreen(
+            initialAutoCapture: autoCap,
+            openReviewDirectly: true,
+          ),
         ),
       );
+      if (reviewed != null) {
+        images = reviewed.originalPages;
+        quads = reviewed.quads;
+        filters = reviewed.filters;
+        skipAutoCrop = true;
+      }
     } else {
       final files = await MediaPicker.pickImages(multiple: true);
       if (files.isNotEmpty) {
@@ -232,6 +252,8 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       await ctrl.addPagesToDocument(
         doc.id,
         images,
+        quads: quads,
+        filters: filters,
         autoDetectEdges: !skipAutoCrop,
       );
       if (!mounted) return;
@@ -416,7 +438,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
         await _deleteCurrentPage(ctrl, doc, page);
       case 'trash':
         await ctrl.moveToTrash(doc.id);
-        if (mounted) Navigator.of(this.context).pop();
+        if (mounted) Navigator.of(context).pop();
     }
   }
 
@@ -614,9 +636,9 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                               const Center(
                                 child: Icon(Icons.description_outlined),
                               ),
-                            Positioned(
+                            PositionedDirectional(
                               top: 6,
-                              left: 6,
+                              start: 6,
                               child: GestureDetector(
                                 onTap: () => setState(() {
                                   if (checked) {
@@ -643,9 +665,9 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                                 ),
                               ),
                             ),
-                            Positioned(
+                            PositionedDirectional(
                               top: 6,
-                              right: 6,
+                              end: 6,
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 6, vertical: 2),
@@ -890,9 +912,9 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                               },
                             ),
                           ),
-                          Positioned(
+                          PositionedDirectional(
                             top: 12,
-                            left: 14,
+                            start: 14,
                             child: Container(
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 9, vertical: 4),
@@ -927,11 +949,10 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                               horizontal: 12, vertical: 8),
                           itemCount: doc.pages.length,
                           buildDefaultDragHandles: true,
-                          onReorder: (oldIdx, newIdx) async {
-                            await ctrl.reorderPages(doc.id, oldIdx, newIdx);
-                            final adjusted =
-                                newIdx > oldIdx ? newIdx - 1 : newIdx;
-                            _jumpToPage(adjusted);
+                          onReorderItem: (oldIdx, newIdx) async {
+                            final rawIdx = newIdx > oldIdx ? newIdx + 1 : newIdx;
+                            await ctrl.reorderPages(doc.id, oldIdx, rawIdx);
+                            _jumpToPage(newIdx);
                           },
                           itemBuilder: (_, idx) {
                             final p = doc.pages[idx];
@@ -966,9 +987,9 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                                       const Icon(
                                           Icons.insert_drive_file_outlined,
                                           size: 18),
-                                    Positioned(
+                                    PositionedDirectional(
                                       bottom: 2,
-                                      right: 2,
+                                      end: 2,
                                       child: Container(
                                         padding: const EdgeInsets.symmetric(
                                             horizontal: 4, vertical: 1),

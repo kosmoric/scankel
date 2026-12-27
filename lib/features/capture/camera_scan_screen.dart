@@ -34,6 +34,9 @@ class CameraScanScreen extends StatefulWidget {
   /// with a [CaptureReviewResult] when the user approves.
   final bool openReviewDirectly;
 
+  /// Whether the camera opens in Batch multi-page capture mode by default.
+  final bool initialBatchMode;
+
   const CameraScanScreen({
     super.key,
     this.singleShot = false,
@@ -41,16 +44,19 @@ class CameraScanScreen extends StatefulWidget {
     this.initialAutoCapture = false,
     this.noticeMessage,
     this.openReviewDirectly = false,
+    this.initialBatchMode = false,
   });
 
   @override
   State<CameraScanScreen> createState() => _CameraScanScreenState();
 }
 
-class _CameraScanScreenState extends State<CameraScanScreen> {
+class _CameraScanScreenState extends State<CameraScanScreen>
+    with WidgetsBindingObserver {
   CameraController? _controller;
   List<CameraDescription> _cameras = const [];
   bool _initializing = true;
+  bool _initInFlight = false;
   String? _errorMessage;
   bool _capturing = false;
 
@@ -84,11 +90,46 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _autoCapture = widget.initialAutoCapture;
+    _batchMode = !widget.singleShot && widget.initialBatchMode;
     _initCamera();
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (Platform.isLinux) return;
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      _releaseController();
+    } else if (state == AppLifecycleState.resumed) {
+      if (_controller == null && !_initInFlight && mounted) {
+        setState(() {
+          _initializing = true;
+          _errorMessage = null;
+        });
+        unawaited(_initCamera());
+      }
+    }
+  }
+
+  void _releaseController() {
+    final ctrl = _controller;
+    if (ctrl == null) return;
+    _controller = null;
+    if (ctrl.value.isStreamingImages) {
+      ctrl.stopImageStream().then((_) => ctrl.dispose()).catchError((_) async {
+        try {
+          await ctrl.dispose();
+        } catch (_) {}
+      });
+    } else {
+      ctrl.dispose().catchError((_) {});
+    }
+  }
+
   Future<void> _initCamera() async {
+    if (_initInFlight) return;
     if (Platform.isLinux) {
       setState(() {
         _initializing = false;
@@ -98,6 +139,7 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
       return;
     }
 
+    _initInFlight = true;
     try {
       _cameras = await availableCameras();
       if (_cameras.isEmpty) {
@@ -179,6 +221,8 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
         _initializing = false;
         _errorMessage = 'Could not access camera: $e';
       });
+    } finally {
+      _initInFlight = false;
     }
   }
 
@@ -408,6 +452,10 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
       }
       final xfile = await ctrl.takePicture();
       final bytes = await xfile.readAsBytes();
+      // Remove camera plugin temp file right after loading bytes into memory.
+      unawaited(
+        File(xfile.path).delete().catchError((_) => File(xfile.path)),
+      );
       if (!mounted) return;
 
       if (widget.singleShot || !_batchMode) {
@@ -436,6 +484,12 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Capture failed: $e')),
         );
+        if (Platform.isAndroid &&
+            _controller == ctrl &&
+            ctrl.value.isInitialized &&
+            !ctrl.value.isStreamingImages) {
+          _startImageStream(ctrl);
+        }
       }
     } finally {
       if (mounted) setState(() => _capturing = false);
@@ -454,12 +508,27 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
 
     if (widget.singleShot) {
       Navigator.of(context).pop<List<Uint8List>>([loaded.first]);
-    } else {
-      setState(() {
-        _batch.addAll(loaded);
-        _batchQuads.addAll(List<QuadPoints>.filled(loaded.length, QuadPoints.full));
-      });
+      return;
     }
+    if (!_batchMode) {
+      if (widget.openReviewDirectly) {
+        final ctrl = _controller;
+        if (ctrl != null && ctrl.value.isStreamingImages) {
+          try {
+            await ctrl.stopImageStream();
+          } catch (_) {}
+        }
+        if (!mounted) return;
+        await _openReviewOverlay(loaded);
+      } else {
+        Navigator.of(context).pop<List<Uint8List>>(loaded);
+      }
+      return;
+    }
+    setState(() {
+      _batch.addAll(loaded);
+      _batchQuads.addAll(List<QuadPoints>.filled(loaded.length, QuadPoints.full));
+    });
   }
 
   Future<void> _finishBatch() async {
@@ -483,14 +552,9 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _focusTimer?.cancel();
-    final ctrl = _controller;
-    if (ctrl != null) {
-      if (ctrl.value.isStreamingImages) {
-        ctrl.stopImageStream().catchError((_) {});
-      }
-      ctrl.dispose();
-    }
+    _releaseController();
     super.dispose();
   }
 
@@ -514,34 +578,12 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
         ),
         title: Text(widget.promptLabel ?? l10n.scan),
         actions: [
-          if (Platform.isAndroid && _controller != null) ...[
+          if (Platform.isAndroid && _controller != null)
             IconButton(
               tooltip: l10n.flash,
               icon: Icon(flashIcon),
               onPressed: _toggleFlash,
             ),
-            IconButton(
-              tooltip: _autoCapture ? 'Auto-capture ON (tap for Manual)' : 'Manual mode (tap for Auto)',
-              icon: Icon(
-                _autoCapture
-                    ? Icons.center_focus_strong
-                    : Icons.center_focus_weak_outlined,
-                color: _autoCapture ? Colors.white : Colors.white54,
-              ),
-              onPressed: () {
-                final next = !_autoCapture;
-                setState(() {
-                  _autoCapture = next;
-                  _prevLumaSample = null;
-                  _resetStability();
-                });
-                final ctrl = _controller;
-                if (ctrl != null && Platform.isAndroid && !ctrl.value.isStreamingImages) {
-                  _startImageStream(ctrl);
-                }
-              },
-            ),
-          ],
           IconButton(
             tooltip: l10n.importFiles,
             icon: const Icon(Icons.photo_library_outlined),
@@ -906,55 +948,54 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
                                   ),
                                 ),
                               )
-                            : Align(
-                                alignment: AlignmentDirectional.centerEnd,
-                                child: TactileScale(
-                                  pressedScale: 0.93,
-                                  child: GestureDetector(
-                                    onTap: () {
-                                      if (!Platform.isAndroid) return;
-                                      HapticFeedback.selectionClick();
-                                      final next = !_autoCapture;
-                                      setState(() {
-                                        _autoCapture = next;
-                                        _prevLumaSample = null;
-                                        _resetStability();
-                                      });
-                                      final ctrl = _controller;
-                                      if (ctrl != null &&
-                                          !ctrl.value.isStreamingImages) {
-                                        _startImageStream(ctrl);
-                                      }
-                                    },
-                                    child: KosmoricGlass(
-                                      forceDark: true,
-                                      borderRadius: BorderRadius.circular(999),
-                                      fillColorOverride:
-                                          (_autoCapture && Platform.isAndroid)
-                                              ? Colors.white
-                                              : null,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 11,
-                                        vertical: 6.5,
-                                      ),
-                                      child: Text(
-                                        _autoCapture && Platform.isAndroid
-                                            ? 'AUTO'
-                                            : 'MANUAL',
-                                        style: TextStyle(
-                                          color: _autoCapture &&
-                                                  Platform.isAndroid
-                                              ? Colors.black
-                                              : Colors.white70,
-                                          fontSize: 10.5,
-                                          letterSpacing: 0.6,
-                                          fontWeight: FontWeight.w700,
+                            : Platform.isAndroid
+                                ? Align(
+                                    alignment: AlignmentDirectional.centerEnd,
+                                    child: TactileScale(
+                                      pressedScale: 0.93,
+                                      child: GestureDetector(
+                                        onTap: () {
+                                          HapticFeedback.selectionClick();
+                                          final next = !_autoCapture;
+                                          setState(() {
+                                            _autoCapture = next;
+                                            _prevLumaSample = null;
+                                            _resetStability();
+                                          });
+                                          final ctrl = _controller;
+                                          if (ctrl != null &&
+                                              !ctrl.value.isStreamingImages) {
+                                            _startImageStream(ctrl);
+                                          }
+                                        },
+                                        child: KosmoricGlass(
+                                          forceDark: true,
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                          fillColorOverride:
+                                              _autoCapture ? Colors.white : null,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 11,
+                                            vertical: 6.5,
+                                          ),
+                                          child: Text(
+                                            _autoCapture
+                                                ? l10n.autoMode
+                                                : l10n.manualMode,
+                                            style: TextStyle(
+                                              color: _autoCapture
+                                                  ? Colors.black
+                                                  : Colors.white70,
+                                              fontSize: 10.5,
+                                              letterSpacing: 0.6,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                                ),
-                              ),
+                                  )
+                                : const SizedBox.shrink(),
                       ),
                     ],
                   ),

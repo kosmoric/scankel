@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../core/convert/office_exporters.dart';
 import '../../core/imaging/image_pipeline.dart';
 import '../../core/l10n/app_localizations.dart';
+import '../../core/ocr/ocr_pack_manager.dart';
 import '../../core/ocr/ocr_service.dart';
 import '../../core/pdf/pdf_generator.dart';
 import '../../core/state/app_controller.dart';
@@ -35,6 +36,7 @@ class ConvertExportScreen extends StatefulWidget {
 
 class _ConvertExportScreenState extends State<ConvertExportScreen> {
   String _ocrLang = 'eng';
+  bool _didInitLang = false;
   bool _exportPng = false;
   bool _exportCsvInstead = false;
   bool _working = false;
@@ -44,6 +46,15 @@ class _ConvertExportScreenState extends State<ConvertExportScreen> {
   String? _resultMime;
   List<String>? _ocrTexts;
   int _savedImageCount = 0;
+  List<OcrLanguagePack> _missingPacks = [];
+
+  static const List<(String code, String label)> _ocrLanguages = [
+    ('eng', 'EN'),
+    ('ara', 'AR'),
+    ('ckb', 'CKB'),
+    ('eng+ara', 'EN+AR'),
+    ('eng+ckb', 'EN+CKB'),
+  ];
 
   bool get _needsOcr =>
       widget.kind == ConvertToolKind.toWord ||
@@ -63,6 +74,83 @@ class _ConvertExportScreenState extends State<ConvertExportScreen> {
     // Auto-run non-OCR conversions immediately for a fast 1-tap UX.
     if (!_needsOcr && widget.kind != ConvertToolKind.pdfToImages) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _run());
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_didInitLang && _needsOcr) {
+      _didInitLang = true;
+      final code = AppLocalizations.of(context).locale.languageCode;
+      _ocrLang = switch (code) {
+        'ckb' => 'ckb',
+        'ar' => 'ara',
+        _ => 'eng',
+      };
+      _checkMissingPacks();
+    }
+  }
+
+  Future<void> _checkMissingPacks() async {
+    final tessDir = context.read<AppController>().paths.tessdataDir;
+    final hasTess = await OcrService.hasTesseractEngine();
+    if (!Platform.isAndroid && !hasTess) {
+      if (mounted) setState(() => _missingPacks = []);
+      return;
+    }
+    final missing = _ocrLang == 'eng'
+        ? const <OcrLanguagePack>[]
+        : await OcrPackManager.missingPacks(tessDir, _ocrLang);
+    if (mounted) setState(() => _missingPacks = missing);
+  }
+
+  Future<void> _downloadMissingAndRun() async {
+    final l10n = AppLocalizations.of(context);
+    final tessDir = context.read<AppController>().paths.tessdataDir;
+    final packs = List<OcrLanguagePack>.from(_missingPacks);
+    if (packs.isEmpty) {
+      await _run();
+      return;
+    }
+    setState(() {
+      _working = true;
+      _status = l10n.downloading;
+    });
+    try {
+      for (final pack in packs) {
+        await OcrPackManager.downloadPack(
+          tessdataDir: tessDir,
+          pack: pack,
+          onProgress: (rec, tot) {
+            if (!mounted) return;
+            setState(() {
+              _status =
+                  '${l10n.downloading} ${PdfGenerator.formatBytes(rec)} / ${PdfGenerator.formatBytes(tot)}';
+            });
+          },
+        );
+      }
+      await _checkMissingPacks();
+      if (mounted) await _run();
+    } on OcrOfflineException {
+      if (!mounted) return;
+      setState(() {
+        _working = false;
+        _status = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.offlineDownloadError)),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _working = false;
+        _status = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Download failed: $e')),
+      );
     }
   }
 
@@ -91,6 +179,7 @@ class _ConvertExportScreenState extends State<ConvertExportScreen> {
         final t = await OcrService.recognizeFile(
           tempFile.path,
           languageHint: _ocrLang,
+          tessdataRootPath: ctrl.paths.root.path,
         );
         texts.add(t);
       } finally {
@@ -118,7 +207,7 @@ class _ConvertExportScreenState extends State<ConvertExportScreen> {
           final bytes = await OfficeExporters.buildDocx(
             pageTexts: texts,
             title: widget.source.title,
-            forceRtl: _ocrLang == 'ara' || _ocrLang == 'ckb',
+            forceRtl: OcrService.isRtlLanguageHint(_ocrLang),
           );
           _resultBytes = bytes;
           _resultExt = 'docx';
@@ -137,6 +226,7 @@ class _ConvertExportScreenState extends State<ConvertExportScreen> {
             _resultBytes = await OfficeExporters.buildXlsx(
               pageTexts: texts,
               sheetName: widget.source.title,
+              forceRtl: OcrService.isRtlLanguageHint(_ocrLang),
             );
             _resultExt = 'xlsx';
             _resultMime =
@@ -169,6 +259,7 @@ class _ConvertExportScreenState extends State<ConvertExportScreen> {
           final ext = _exportPng ? 'png' : 'jpg';
           final batch = <({String name, Uint8List bytes})>[];
           final safeBase = ToolSourcePicker.sanitizeFileName(widget.source.title);
+          int totalBytes = 0;
           for (int i = 0; i < widget.source.pageImages.length; i++) {
             setState(() => _status = l10n.pageOf(i + 1, widget.source.pageImages.length));
             final encoded = await ImagePipeline.encodeForExport(
@@ -177,6 +268,7 @@ class _ConvertExportScreenState extends State<ConvertExportScreen> {
               jpegQuality: 92,
               asPng: _exportPng,
             );
+            totalBytes += encoded.length;
             batch.add((
               name: '${safeBase}_page_${(i + 1).toString().padLeft(2, '0')}.$ext',
               bytes: encoded,
@@ -192,11 +284,31 @@ class _ConvertExportScreenState extends State<ConvertExportScreen> {
           _savedImageCount = count;
           if (mounted && count > 0 && !(Platform.isAndroid || Platform.isIOS)) {
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(l10n.exportedImages(count, ext.toUpperCase(), ''))),
+              SnackBar(
+                content: Text(
+                  l10n.exportedImages(
+                    count,
+                    ext.toUpperCase(),
+                    PdfGenerator.formatBytes(totalBytes),
+                  ),
+                ),
+              ),
             );
           }
           break;
       }
+    } on OcrPackMissingException catch (e) {
+      if (!mounted) return;
+      setState(() => _missingPacks = e.missingPacks);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(l10n.ocrPackMissingHint),
+          action: SnackBarAction(
+            label: l10n.downloadPack,
+            onPressed: _downloadMissingAndRun,
+          ),
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -241,7 +353,11 @@ class _ConvertExportScreenState extends State<ConvertExportScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final cs = Theme.of(context).colorScheme;
-    final isAndroid = Platform.isAndroid || Platform.isIOS;
+    final missingTotalBytes =
+        _missingPacks.fold<int>(0, (s, pk) => s + pk.approxBytes);
+    final missingSizeStr = missingTotalBytes > 0
+        ? '~${(missingTotalBytes / (1024 * 1024)).toStringAsFixed(1)} MB'
+        : '~9.3 MB';
 
     return Scaffold(
       appBar: AppBar(title: Text(_titleFor(l10n))),
@@ -273,27 +389,46 @@ class _ConvertExportScreenState extends State<ConvertExportScreen> {
                   if (_needsOcr) ...[
                     const SizedBox(height: 12),
                     Text(
-                      isAndroid ? l10n.ocrAndroidNote : l10n.language,
+                      l10n.ocrAndroidNote,
                       style: TextStyle(
                         fontSize: 12.5,
                         color: cs.onSurface.withAlpha(170),
                       ),
                     ),
-                    if (!isAndroid) ...[
-                      const SizedBox(height: 8),
-                      SegmentedButton<String>(
-                        segments: const [
-                          ButtonSegment(value: 'eng', label: Text('EN')),
-                          ButtonSegment(value: 'ara', label: Text('AR')),
-                          ButtonSegment(value: 'ckb', label: Text('CKB')),
-                          ButtonSegment(value: 'eng+ara', label: Text('EN+AR')),
-                        ],
-                        selected: {_ocrLang},
-                        showSelectedIcon: false,
-                        onSelectionChanged: (s) => setState(() {
-                          _ocrLang = s.first;
-                          _ocrTexts = null;
-                        }),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      height: 36,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: _ocrLanguages.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 8),
+                        itemBuilder: (_, idx) {
+                          final (code, label) = _ocrLanguages[idx];
+                          return ChoiceChip(
+                            label: Text(label),
+                            selected: _ocrLang == code,
+                            showCheckmark: false,
+                            onSelected: _working
+                                ? null
+                                : (_) {
+                                    setState(() {
+                                      _ocrLang = code;
+                                      _ocrTexts = null;
+                                    });
+                                    _checkMissingPacks();
+                                  },
+                          );
+                        },
+                      ),
+                    ),
+                    if (_missingPacks.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        l10n.ocrPackMissingHint,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: cs.onSurface.withAlpha(185),
+                        ),
                       ),
                     ],
                   ],
@@ -345,10 +480,20 @@ class _ConvertExportScreenState extends State<ConvertExportScreen> {
             )
           else ...[
             FilledButton.icon(
-              onPressed: _run,
-              icon: const Icon(Icons.auto_fix_high_outlined, size: 19),
+              onPressed:
+                  (_needsOcr && _missingPacks.isNotEmpty)
+                      ? _downloadMissingAndRun
+                      : _run,
+              icon: Icon(
+                (_needsOcr && _missingPacks.isNotEmpty)
+                    ? Icons.download_rounded
+                    : Icons.auto_fix_high_outlined,
+                size: 19,
+              ),
               label: Text(
-                _resultBytes == null ? _titleFor(l10n) : l10n.apply,
+                (_needsOcr && _missingPacks.isNotEmpty)
+                    ? l10n.downloadOcrPackBtn(missingSizeStr)
+                    : (_resultBytes == null ? _titleFor(l10n) : l10n.apply),
               ),
             ),
           ],

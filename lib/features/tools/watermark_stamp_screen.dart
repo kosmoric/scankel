@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/imaging/advanced_tools.dart';
 import '../../core/l10n/app_localizations.dart';
+import '../../core/models/filter_params.dart';
 import '../../core/state/app_controller.dart';
 import '../document/document_detail_screen.dart';
 import 'source_picker.dart';
@@ -77,6 +78,7 @@ class _WatermarkStampScreenState extends State<WatermarkStampScreen> {
       images: [out],
       title: widget.title,
       autoDetectEdges: false,
+      filters: const [FilterParams(filter: DocumentFilter.original)],
     );
     if (!mounted) return;
     Navigator.of(context).pushReplacement(

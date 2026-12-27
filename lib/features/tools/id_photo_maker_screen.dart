@@ -39,12 +39,19 @@ class _IdPhotoMakerScreenState extends State<IdPhotoMakerScreen> {
     _IdPhotoPreset('4×6 cm', 40, 60),
   ];
 
-  static const _bgOptions = <(String, int?)>[
-    ('Original', null),
-    ('White', 0xFFFFFFFF),
-    ('Blue', 0xFFDCEBFF),
-    ('Gray', 0xFFE5E7EB),
+  static const _bgColors = <int?>[
+    null,
+    0xFFFFFFFF,
+    0xFFDCEBFF,
+    0xFFE5E7EB,
   ];
+
+  String _bgLabel(int idx, AppLocalizations l10n) => switch (idx) {
+        1 => l10n.colorWhite,
+        2 => l10n.colorBlue,
+        3 => l10n.colorGray,
+        _ => l10n.original,
+      };
 
   int _presetIdx = 0;
   int _bgIdx = 0;
@@ -73,7 +80,7 @@ class _IdPhotoMakerScreenState extends State<IdPhotoMakerScreen> {
         zoom: _zoom,
         panX: _panX,
         panY: _panY,
-        backgroundColorValue: _bgOptions[_bgIdx].$2,
+        backgroundColorValue: _bgColors[_bgIdx],
         bgTolerance: _tolerance,
         brightness: _brightness,
         contrast: _contrast,
@@ -90,7 +97,11 @@ class _IdPhotoMakerScreenState extends State<IdPhotoMakerScreen> {
     }
   }
 
-  Future<void> _export({required bool asSheet, required bool isA4}) async {
+  Future<void> _export({
+    required bool asSheet,
+    required bool isA4,
+    required bool share,
+  }) async {
     final l10n = AppLocalizations.of(context);
     setState(() => _rendering = true);
     try {
@@ -101,7 +112,7 @@ class _IdPhotoMakerScreenState extends State<IdPhotoMakerScreen> {
         zoom: _zoom,
         panX: _panX,
         panY: _panY,
-        backgroundColorValue: _bgOptions[_bgIdx].$2,
+        backgroundColorValue: _bgColors[_bgIdx],
         bgTolerance: _tolerance,
         brightness: _brightness,
         contrast: _contrast,
@@ -123,7 +134,7 @@ class _IdPhotoMakerScreenState extends State<IdPhotoMakerScreen> {
           fileName: '${widget.initialTitle}_id_sheet',
           ext: 'pdf',
           mimeType: 'application/pdf',
-          share: true,
+          share: share,
         );
       } else {
         await ToolSourcePicker.saveOrShareBytes(
@@ -132,7 +143,7 @@ class _IdPhotoMakerScreenState extends State<IdPhotoMakerScreen> {
           fileName: '${widget.initialTitle}_id_photo',
           ext: 'jpg',
           mimeType: 'image/jpeg',
-          share: true,
+          share: share,
         );
       }
     } catch (e) {
@@ -158,14 +169,51 @@ class _IdPhotoMakerScreenState extends State<IdPhotoMakerScreen> {
           PopupMenuButton<String>(
             tooltip: l10n.export,
             onSelected: (v) {
-              if (v == 'jpg') _export(asSheet: false, isA4: false);
-              if (v == 'a4') _export(asSheet: true, isA4: true);
-              if (v == '4x6') _export(asSheet: true, isA4: false);
+              if (v == 'save_jpg') {
+                _export(asSheet: false, isA4: false, share: false);
+              }
+              if (v == 'save_a4') {
+                _export(asSheet: true, isA4: true, share: false);
+              }
+              if (v == 'save_4x6') {
+                _export(asSheet: true, isA4: false, share: false);
+              }
+              if (v == 'share_jpg') {
+                _export(asSheet: false, isA4: false, share: true);
+              }
+              if (v == 'share_a4') {
+                _export(asSheet: true, isA4: true, share: true);
+              }
+              if (v == 'share_4x6') {
+                _export(asSheet: true, isA4: false, share: true);
+              }
             },
             itemBuilder: (_) => [
-              PopupMenuItem(value: 'jpg', child: Text(l10n.exportSinglePhoto)),
-              PopupMenuItem(value: 'a4', child: Text(l10n.exportSheetA4)),
-              PopupMenuItem(value: '4x6', child: Text(l10n.exportSheet4x6)),
+              PopupMenuItem(
+                value: 'save_jpg',
+                child: Text('${l10n.save} — ${l10n.exportSinglePhoto}'),
+              ),
+              PopupMenuItem(
+                value: 'save_a4',
+                child: Text('${l10n.save} — ${l10n.exportSheetA4}'),
+              ),
+              PopupMenuItem(
+                value: 'save_4x6',
+                child: Text('${l10n.save} — ${l10n.exportSheet4x6}'),
+              ),
+              const PopupMenuDivider(),
+              PopupMenuItem(
+                value: 'share_jpg',
+                child: Text('${l10n.share} — ${l10n.exportSinglePhoto}'),
+              ),
+              PopupMenuItem(
+                value: 'share_a4',
+                child: Text('${l10n.share} — ${l10n.exportSheetA4}'),
+              ),
+              PopupMenuItem(
+                value: 'share_4x6',
+                child: Text('${l10n.share} — ${l10n.exportSheet4x6}'),
+              ),
             ],
             child: Container(
               margin: const EdgeInsets.only(right: 12),
@@ -262,10 +310,11 @@ class _IdPhotoMakerScreenState extends State<IdPhotoMakerScreen> {
                       height: 36,
                       child: ListView.separated(
                         scrollDirection: Axis.horizontal,
-                        itemCount: _bgOptions.length,
+                        itemCount: _bgColors.length,
                         separatorBuilder: (_, _) => const SizedBox(width: 8),
                         itemBuilder: (_, idx) {
-                          final (name, colorVal) = _bgOptions[idx];
+                          final colorVal = _bgColors[idx];
+                          final name = _bgLabel(idx, l10n);
                           return ChoiceChip(
                             avatar: colorVal == null
                                 ? null

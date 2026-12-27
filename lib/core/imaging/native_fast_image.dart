@@ -123,6 +123,28 @@ class NativeFastImage {
     }
   }
 
+  static Future<EdgeDetectionResult?> detectCornersBytes(Uint8List bytes) async {
+    if (!isSupported) return null;
+    try {
+      final res = await _channel.invokeMapMethod<Object?, Object?>(
+        'detectCornersBytes',
+        {'bytes': bytes},
+      );
+      if (res == null) return null;
+      final found = (res['found'] as bool?) ?? false;
+      final conf = ((res['confidence'] as num?) ?? 0.0).toDouble();
+      final quad = _parseQuad(res['quad']) ?? QuadPoints.full;
+      return EdgeDetectionResult(
+        quad: quad,
+        confidence: conf,
+        foundDocument: found,
+      );
+    } catch (e) {
+      debugPrint('NativeFastImage.detectCornersBytes failed: $e');
+      return null;
+    }
+  }
+
   static Future<NativeWarpedBase?> prepareWarpedBase({
     required Uint8List bytes,
     QuadPoints? quad,

@@ -1,21 +1,27 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
-/// Pure-Dart ISO 32000-1 Standard Security Handler (V=2, R=3, 128-bit RC4).
+/// Pure-Dart ISO 32000-1 Standard Security Handler (V=2, R=3, 128-bit RC4)
+/// paired with Android native Apache-2.0 `pdfbox-android` AES-256 encryption.
 ///
-/// Encrypts PDF files produced by `package:pdf` with zero commercial dependencies,
-/// zero watermarks, and full compatibility with Adobe Acrobat, PDFium, Chrome,
-/// Edge, SumatraPDF, and Evince.
+/// Zero commercial dependencies, zero watermarks, full compatibility with
+/// Adobe Acrobat, PDFium, Chrome, Edge, SumatraPDF, and Evince.
 class PdfEncryptor {
   PdfEncryptor._();
 
   static const MethodChannel _nativePdfChannel =
       MethodChannel('scankel/native_pdf');
+
+  /// Returns true when [password] contains non-Latin1 characters (e.g. Kurdish/Arabic)
+  /// which ISO 32000-1 RC4-128 cannot represent faithfully without colliding as `?`.
+  static bool hasNonLatin1Chars(String password) =>
+      password.codeUnits.any((c) => c > 0xFF);
 
   /// Returns true when [pdfBytes] contains a standard PDF `/Encrypt` trailer/dictionary.
   static bool hasEncryptDictionary(Uint8List pdfBytes) {
@@ -31,7 +37,10 @@ class PdfEncryptor {
   /// - **Android:** Uses Apache-2.0 `pdfbox-android` (`NativePdfTools.kt`) with
   ///   AES-256 (AES-128 fallback), preserving all vector text & PDF 1.5–1.7
   ///   compressed object streams without rasterizing or OOMing.
-  /// - **Desktop / fallback:** Uses pure-Dart ISO 32000-1 RC4-128 [encrypt].
+  /// - **Desktop / fallback:** Runs pure-Dart ISO 32000-1 RC4-128 [encrypt]
+  ///   off the UI thread inside `Isolate.run`. Rejects PDF 1.5+ `/ObjStm` &
+  ///   `/Type /XRef` files cleanly with [UnsupportedError] so callers can run
+  ///   their rasterize+rebuild fallback instead of producing a corrupted file.
   static Future<({File outputFile, String algorithm})> protectPdfFile({
     required File inputFile,
     required Directory outputDir,
@@ -69,17 +78,19 @@ class PdfEncryptor {
     }
 
     final raw = await inputFile.readAsBytes();
-    final encrypted = encrypt(
-      raw,
-      userPassword: userPassword,
-      ownerPassword: ownerPassword,
+    final encrypted = await Isolate.run(
+      () => encrypt(
+        raw,
+        userPassword: userPassword,
+        ownerPassword: ownerPassword,
+      ),
     );
     await outFile.writeAsBytes(encrypted, flush: true);
     return (outputFile: outFile, algorithm: 'RC4-128');
   }
 
   /// Protects in-memory [pdfBytes] using native Android AES-256 (`pdfbox-android`)
-  /// when available, or pure-Dart ISO 32000-1 RC4-128 [encrypt] on Desktop/tests.
+  /// when available, or pure-Dart ISO 32000-1 RC4-128 [encrypt] in an isolate on Desktop/tests.
   static Future<({Uint8List bytes, String algorithm})> protectPdfBytes({
     required Uint8List pdfBytes,
     required String userPassword,
@@ -89,17 +100,18 @@ class PdfEncryptor {
     if (userPassword.isEmpty) {
       return (bytes: pdfBytes, algorithm: 'none');
     }
-    if (Platform.isAndroid && scratchDir != null) {
+    if (Platform.isAndroid) {
+      final effectiveScratch = scratchDir ?? Directory.systemTemp;
       File? tmpIn;
       File? tmpOut;
       try {
-        await scratchDir.create(recursive: true);
-        final stamp = DateTime.now().millisecondsSinceEpoch;
-        tmpIn = File(p.join(scratchDir.path, 'protect_in_$stamp.pdf'));
+        await effectiveScratch.create(recursive: true);
+        final stamp = DateTime.now().microsecondsSinceEpoch;
+        tmpIn = File(p.join(effectiveScratch.path, 'protect_in_$stamp.pdf'));
         await tmpIn.writeAsBytes(pdfBytes, flush: true);
         final res = await protectPdfFile(
           inputFile: tmpIn,
-          outputDir: scratchDir,
+          outputDir: effectiveScratch,
           userPassword: userPassword,
           ownerPassword: ownerPassword,
         );
@@ -121,10 +133,12 @@ class PdfEncryptor {
         }
       }
     }
-    final enc = encrypt(
-      pdfBytes,
-      userPassword: userPassword,
-      ownerPassword: ownerPassword,
+    final enc = await Isolate.run(
+      () => encrypt(
+        pdfBytes,
+        userPassword: userPassword,
+        ownerPassword: ownerPassword,
+      ),
     );
     return (bytes: enc, algorithm: 'RC4-128');
   }
@@ -137,13 +151,15 @@ class PdfEncryptor {
     0x2F, 0x0C, 0xA9, 0xFE, 0x64, 0x53, 0x69, 0x7A,
   ];
 
-  /// Default permissions mask allowing printing, high-res print, and copying
-  /// (or restrictive if caller passes custom flags). Spec requires bits 7-8 = 1,
-  /// bits 1-2 = 0, bits 13-32 = 1. `-1852` (0xFFFFF8C4) allows printing & copying.
+  /// Default permissions mask allowing printing, high-res print, and copying.
+  /// Spec requires bits 7-8 = 1, bits 1-2 = 0, bits 13-32 = 1. `-1852` (0xFFFFF8C4).
   static const int defaultPermissions = -1852;
 
   /// Encrypts a standard uncompressed-xref PDF buffer with [userPassword].
-  /// If [ownerPassword] is omitted or empty, derives an independent random owner password.
+  ///
+  /// Throws [UnsupportedError] if [pdfBytes] contains compressed object streams
+  /// (`/ObjStm`), compressed xref streams (`/Type /XRef`), or is already encrypted
+  /// (`/Encrypt`) so callers never silently emit corrupted PDF 1.5+ output.
   static Uint8List encrypt(
     Uint8List pdfBytes, {
     required String userPassword,
@@ -404,64 +420,241 @@ class PdfEncryptor {
   static String _randomHex(int numBytes, math.Random rng) =>
       _toHex(Uint8List.fromList(List.generate(numBytes, (_) => rng.nextInt(256))));
 
+  /// O(N) byte-offset PDF parser (zero per-object `sublist`/`latin1.decode` copies).
+  ///
+  /// - Rejects compressed PDF 1.5+ object streams (`/ObjStm`), xref streams
+  ///   (`/Type /XRef`), and already-encrypted PDFs (`/Encrypt`) via [UnsupportedError].
+  /// - Uses the **last** trailer `/Root` and `/Info` for incremental-update PDFs.
+  /// - Deduplicates updated object numbers by retaining the latest revision.
   static _ParsedPdf? _parsePdf(Uint8List bytes) {
-    final text = latin1.decode(bytes, allowInvalid: true);
+    if (bytes.length < 16 || !_matchesAscii(bytes, 0, '%PDF-')) {
+      return null;
+    }
 
-    // Find trailer /Root and optional /Info.
-    final rootMatch = RegExp(r'/Root\s+(\d+\s+\d+\s+R)').firstMatch(text);
-    if (rootMatch == null) return null;
-    final infoMatch = RegExp(r'/Info\s+(\d+\s+\d+\s+R)').firstMatch(text);
-
-    // Scan indirect objects cleanly while skipping binary stream bodies accurately.
-    final objects = <_PdfObject>[];
-    final objHeader = RegExp(r'(?:^|[\r\n])(\d+)\s+(\d+)\s+obj\b');
+    // Scan indirect objects linearly in O(N) directly over `bytes`.
+    final objectsByNum = <int, _PdfObject>{};
     int cursor = 0;
     int maxObj = 0;
+    final unsupportedRe = RegExp(r'/Type\s*/(?:ObjStm|XRef)\b|/ObjStm\b');
 
     while (cursor < bytes.length) {
-      final slice = latin1.decode(
-        bytes.sublist(cursor),
-        allowInvalid: true,
-      );
-      final match = objHeader.firstMatch(slice);
-      if (match == null) break;
+      final hdr = _findNextObjHeader(bytes, cursor);
+      if (hdr == null) break;
 
-      final objNum = int.parse(match.group(1)!);
-      final genNum = int.parse(match.group(2)!);
-      final bodyStart = cursor + match.end;
+      final objNum = hdr.objNum;
+      final genNum = hdr.genNum;
+      final bodyStart = hdr.bodyStart;
       if (objNum > maxObj) maxObj = objNum;
 
-      // Locate end of this object, skipping over stream bytes if present.
       final bodyEnd = _findObjectEnd(bytes, bodyStart);
       if (bodyEnd == null) break;
 
-      // Trim leading/trailing EOL whitespace around object body.
       int bs = bodyStart;
-      while (bs < bodyEnd && (bytes[bs] == 0x0A || bytes[bs] == 0x0D || bytes[bs] == 0x20)) {
+      while (bs < bodyEnd && _isWhitespace(bytes[bs])) {
         bs++;
       }
       int be = bodyEnd;
-      while (be > bs && (bytes[be - 1] == 0x0A || bytes[be - 1] == 0x0D || bytes[be - 1] == 0x20)) {
+      while (be > bs && _isWhitespace(bytes[be - 1])) {
         be--;
       }
 
-      objects.add(_PdfObject(
+      // Inspect only the dictionary header (before `stream`, if present) for
+      // PDF 1.5+ /ObjStm or /Type /XRef streams so we never silently corrupt them.
+      final headerLimit = _findStreamOffsetInRange(bytes, bs, be);
+      final dictEnd = headerLimit >= 0 ? headerLimit : be;
+      if (dictEnd > bs) {
+        final headerStr = latin1.decode(
+          Uint8List.sublistView(bytes, bs, dictEnd),
+          allowInvalid: true,
+        );
+        if (unsupportedRe.hasMatch(headerStr)) {
+          throw UnsupportedError(
+            'PDF contains compressed /ObjStm or /XRef streams.',
+          );
+        }
+      }
+
+      objectsByNum[objNum] = _PdfObject(
         num: objNum,
         gen: genNum,
-        body: bytes.sublist(bs, be),
-      ));
+        body: Uint8List.fromList(Uint8List.sublistView(bytes, bs, be)),
+      );
 
       cursor = bodyEnd + 6; // skip 'endobj'
     }
 
-    if (objects.isEmpty) return null;
+    if (objectsByNum.isEmpty) return null;
+
+    // Extract the LAST trailer dictionary (supports incremental-update PDFs).
+    final trailerText = _extractLastTrailerDict(bytes);
+    if (trailerText == null) {
+      throw UnsupportedError(
+        'PDF does not have a classic trailer dictionary (likely compressed /XRef stream).',
+      );
+    }
+    if (RegExp(r'/Encrypt\b').hasMatch(trailerText)) {
+      throw UnsupportedError('PDF is already password-protected.');
+    }
+
+    final rootMatches =
+        RegExp(r'/Root\s+(\d+\s+\d+\s+R)').allMatches(trailerText).toList();
+    if (rootMatches.isEmpty) return null;
+    final infoMatches =
+        RegExp(r'/Info\s+(\d+\s+\d+\s+R)').allMatches(trailerText).toList();
+
+    final objects = objectsByNum.values.toList()
+      ..sort((a, b) => a.num.compareTo(b.num));
 
     return _ParsedPdf(
       objects: objects,
       maxObjNum: maxObj,
-      rootRef: rootMatch.group(1)!,
-      infoRef: infoMatch?.group(1),
+      rootRef: rootMatches.last.group(1)!,
+      infoRef: infoMatches.isNotEmpty ? infoMatches.last.group(1) : null,
     );
+  }
+
+  /// Scans backwards from EOF to locate the final `trailer << ... >>` dictionary.
+  static String? _extractLastTrailerDict(Uint8List bytes) {
+    final len = bytes.length;
+    // Search up to the last 64 KB first, then full buffer if needed.
+    int searchFrom = math.max(0, len - 65536);
+    int idx = _lastIndexOfAscii(bytes, searchFrom, len, 'trailer');
+    if (idx < 0 && searchFrom > 0) {
+      idx = _lastIndexOfAscii(bytes, 0, len, 'trailer');
+    }
+    if (idx < 0) return null;
+    final sliceEnd = math.min(len, idx + 8192);
+    final tail = latin1.decode(
+      Uint8List.sublistView(bytes, idx, sliceEnd),
+      allowInvalid: true,
+    );
+    final startXref = tail.indexOf('startxref');
+    return startXref >= 0 ? tail.substring(0, startXref) : tail;
+  }
+
+  static int _lastIndexOfAscii(Uint8List bytes, int start, int end, String word) {
+    final wLen = word.length;
+    for (int i = end - wLen; i >= start; i--) {
+      if (_matchesAscii(bytes, i, word)) {
+        final prevOk = i == 0 || _isDelimiter(bytes[i - 1]);
+        final nextPos = i + wLen;
+        final nextOk = nextPos >= end || _isDelimiter(bytes[nextPos]);
+        if (prevOk && nextOk) return i;
+      }
+    }
+    return -1;
+  }
+
+  /// Finds the next `<objNum> <genNum> obj` header at a line boundary starting from [start].
+  static ({int objNum, int genNum, int bodyStart})? _findNextObjHeader(
+    Uint8List bytes,
+    int start,
+  ) {
+    final len = bytes.length;
+    int i = start;
+    while (i < len) {
+      // Must be at start of file or immediately after \n or \r.
+      if (i > 0 && bytes[i - 1] != 0x0A && bytes[i - 1] != 0x0D) {
+        // Advance to next line start.
+        while (i < len && bytes[i] != 0x0A && bytes[i] != 0x0D) {
+          i++;
+        }
+        while (i < len && (bytes[i] == 0x0A || bytes[i] == 0x0D)) {
+          i++;
+        }
+        continue;
+      }
+
+      int p = i;
+      while (p < len && (bytes[p] == 0x20 || bytes[p] == 0x09)) {
+        p++;
+      }
+      final n1Start = p;
+      while (p < len && bytes[p] >= 0x30 && bytes[p] <= 0x39) {
+        p++;
+      }
+      if (p == n1Start || p - n1Start > 10) {
+        i++;
+        continue;
+      }
+      final n1End = p;
+
+      final sp1 = p;
+      while (p < len && (bytes[p] == 0x20 || bytes[p] == 0x09)) {
+        p++;
+      }
+      if (p == sp1) {
+        i++;
+        continue;
+      }
+
+      final n2Start = p;
+      while (p < len && bytes[p] >= 0x30 && bytes[p] <= 0x39) {
+        p++;
+      }
+      if (p == n2Start || p - n2Start > 6) {
+        i++;
+        continue;
+      }
+      final n2End = p;
+
+      final sp2 = p;
+      while (p < len && (bytes[p] == 0x20 || bytes[p] == 0x09)) {
+        p++;
+      }
+      if (p == sp2) {
+        i++;
+        continue;
+      }
+
+      if (_matchesAscii(bytes, p, 'obj')) {
+        final afterObj = p + 3;
+        if (afterObj >= len || _isDelimiter(bytes[afterObj])) {
+          final objNum = _parseAsciiInt(bytes, n1Start, n1End);
+          final genNum = _parseAsciiInt(bytes, n2Start, n2End);
+          return (objNum: objNum, genNum: genNum, bodyStart: afterObj);
+        }
+      }
+      i++;
+    }
+    return null;
+  }
+
+  static int _parseAsciiInt(Uint8List bytes, int start, int end) {
+    int val = 0;
+    for (int i = start; i < end; i++) {
+      val = val * 10 + (bytes[i] - 0x30);
+    }
+    return val;
+  }
+
+  static int _findStreamOffsetInRange(Uint8List bytes, int start, int end) {
+    int i = start;
+    int depth = 0;
+    while (i < end) {
+      final b = bytes[i];
+      if (depth == 0 && b == 0x28) {
+        depth = 1;
+        i++;
+        continue;
+      }
+      if (depth > 0) {
+        if (b == 0x5C) {
+          i += 2;
+          continue;
+        }
+        if (b == 0x28) depth++;
+        if (b == 0x29) depth--;
+        i++;
+        continue;
+      }
+      if (i + 6 < end && _matchesAscii(bytes, i, 'stream')) {
+        final next = bytes[i + 6];
+        if (next == 0x0A || next == 0x0D) return i;
+      }
+      i++;
+    }
+    return -1;
   }
 
   static int? _findObjectEnd(Uint8List bytes, int start) {
@@ -470,30 +663,36 @@ class PdfEncryptor {
       // Check for 'stream' keyword followed by \r\n or \n.
       if (_matchesAscii(bytes, i, 'stream')) {
         int dataStart = i + 6;
-        if (dataStart < bytes.length && bytes[dataStart] == 0x0D) dataStart++;
-        if (dataStart < bytes.length && bytes[dataStart] == 0x0A) dataStart++;
-        // Check header bytes before 'stream' for direct integer /Length.
-        final headerText = latin1.decode(bytes.sublist(start, i), allowInvalid: true);
-        final lenMatch = RegExp(r'/Length\s+(\d+)(?!\s+\d+\s+R)').firstMatch(headerText);
-        if (lenMatch != null) {
-          final streamLen = int.parse(lenMatch.group(1)!);
-          final afterStream = dataStart + streamLen;
-          if (afterStream <= bytes.length) {
-            i = afterStream;
+        if (dataStart < bytes.length &&
+            (bytes[dataStart] == 0x0D || bytes[dataStart] == 0x0A)) {
+          if (bytes[dataStart] == 0x0D) dataStart++;
+          if (dataStart < bytes.length && bytes[dataStart] == 0x0A) dataStart++;
+          // Check header bytes before 'stream' for direct integer /Length.
+          final headerText = latin1.decode(
+            Uint8List.sublistView(bytes, start, i),
+            allowInvalid: true,
+          );
+          final lenMatch =
+              RegExp(r'/Length\s+(\d+)(?!\s+\d+\s+R)').firstMatch(headerText);
+          if (lenMatch != null) {
+            final streamLen = int.parse(lenMatch.group(1)!);
+            final afterStream = dataStart + streamLen;
+            if (afterStream <= bytes.length) {
+              i = afterStream;
+              final endIdx = _indexOfAscii(bytes, i, 'endobj');
+              return endIdx >= 0 ? endIdx : null;
+            }
+          }
+          // Fallback: scan for 'endstream'.
+          final endStreamIdx = _indexOfAscii(bytes, dataStart, 'endstream');
+          if (endStreamIdx >= 0) {
+            i = endStreamIdx + 9;
             final endIdx = _indexOfAscii(bytes, i, 'endobj');
             return endIdx >= 0 ? endIdx : null;
           }
         }
-        // Fallback: scan for 'endstream'.
-        final endStreamIdx = _indexOfAscii(bytes, dataStart, 'endstream');
-        if (endStreamIdx >= 0) {
-          i = endStreamIdx + 9;
-          final endIdx = _indexOfAscii(bytes, i, 'endobj');
-          return endIdx >= 0 ? endIdx : null;
-        }
       }
       if (_matchesAscii(bytes, i, 'endobj')) {
-        // Ensure token boundary so names like 'endobjX' don't match.
         final prevOk = i == start || _isDelimiter(bytes[i - 1]);
         final nextPos = i + 6;
         final nextOk = nextPos >= bytes.length || _isDelimiter(bytes[nextPos]);
@@ -509,10 +708,9 @@ class PdfEncryptor {
     Uint8List objKey,
     Map<int, int> indirectInts,
   ) {
-    // Check whether this object has a stream.
     final streamPos = _findStreamKeywordOutsideStrings(body);
     if (streamPos >= 0) {
-      final dictBytes = body.sublist(0, streamPos);
+      final dictBytes = Uint8List.sublistView(body, 0, streamPos);
       final encDict = _encryptDictStrings(dictBytes, objKey);
 
       int dataStart = streamPos + 6;
@@ -539,7 +737,7 @@ class PdfEncryptor {
         streamLen = endPos - dataStart;
       }
 
-      final rawStream = body.sublist(dataStart, dataStart + streamLen);
+      final rawStream = Uint8List.sublistView(body, dataStart, dataStart + streamLen);
       final encStream = _rc4(objKey, rawStream);
 
       final out = BytesBuilder(copy: false)
@@ -561,7 +759,6 @@ class PdfEncryptor {
     while (i < bytes.length) {
       final b = bytes[i];
 
-      // Preserve dictionary delimiters '<<' and '>>'.
       if (b == 0x3C && i + 1 < bytes.length && bytes[i + 1] == 0x3C) {
         out.addByte(0x3C);
         out.addByte(0x3C);
@@ -575,7 +772,6 @@ class PdfEncryptor {
         continue;
       }
 
-      // Skip comments until newline.
       if (b == 0x25) {
         while (i < bytes.length && bytes[i] != 0x0A && bytes[i] != 0x0D) {
           out.addByte(bytes[i]);
@@ -584,7 +780,6 @@ class PdfEncryptor {
         continue;
       }
 
-      // Literal string (...).
       if (b == 0x28) {
         final decoded = _readLiteralString(bytes, i);
         final encrypted = _rc4(objKey, decoded.value);
@@ -593,7 +788,6 @@ class PdfEncryptor {
         continue;
       }
 
-      // Hex string <...>.
       if (b == 0x3C) {
         final decoded = _readHexString(bytes, i);
         final encrypted = _rc4(objKey, decoded.value);
@@ -618,27 +812,27 @@ class PdfEncryptor {
         i++;
         final e = bytes[i];
         switch (e) {
-          case 0x6E: // \n
+          case 0x6E:
             buf.add(0x0A);
             break;
-          case 0x72: // \r
+          case 0x72:
             buf.add(0x0D);
             break;
-          case 0x74: // \t
+          case 0x74:
             buf.add(0x09);
             break;
-          case 0x62: // \b
+          case 0x62:
             buf.add(0x08);
             break;
-          case 0x66: // \f
+          case 0x66:
             buf.add(0x0C);
             break;
-          case 0x28: // \(
-          case 0x29: // \)
-          case 0x5C: // \\
+          case 0x28:
+          case 0x29:
+          case 0x5C:
             buf.add(e);
             break;
-          case 0x0D: // line continuation
+          case 0x0D:
             if (i + 1 < bytes.length && bytes[i + 1] == 0x0A) i++;
             break;
           case 0x0A:
@@ -701,39 +895,11 @@ class PdfEncryptor {
     return _DecodedString(out, i);
   }
 
-  static int _findStreamKeywordOutsideStrings(Uint8List bytes) {
-    int i = 0;
-    int depth = 0;
-    while (i < bytes.length) {
-      final b = bytes[i];
-      if (depth == 0 && b == 0x28) {
-        depth = 1;
-        i++;
-        continue;
-      }
-      if (depth > 0) {
-        if (b == 0x5C) {
-          i += 2;
-          continue;
-        }
-        if (b == 0x28) depth++;
-        if (b == 0x29) depth--;
-        i++;
-        continue;
-      }
-      if (_matchesAscii(bytes, i, 'stream')) {
-        final next = i + 6;
-        if (next < bytes.length && (bytes[next] == 0x0A || bytes[next] == 0x0D)) {
-          return i;
-        }
-      }
-      i++;
-    }
-    return -1;
-  }
+  static int _findStreamKeywordOutsideStrings(Uint8List bytes) =>
+      _findStreamOffsetInRange(bytes, 0, bytes.length);
 
   static bool _matchesAscii(Uint8List bytes, int pos, String word) {
-    if (pos + word.length > bytes.length) return false;
+    if (pos < 0 || pos + word.length > bytes.length) return false;
     for (int i = 0; i < word.length; i++) {
       if (bytes[pos + i] != word.codeUnitAt(i)) return false;
     }
@@ -747,8 +913,17 @@ class PdfEncryptor {
     return -1;
   }
 
+  static bool _isWhitespace(int b) =>
+      b == 0x20 || b == 0x0A || b == 0x0D || b == 0x09;
+
   static bool _isDelimiter(int b) =>
-      b == 0x20 || b == 0x0A || b == 0x0D || b == 0x09 || b == 0x3E || b == 0x3C || b == 0x2F;
+      b == 0x20 ||
+      b == 0x0A ||
+      b == 0x0D ||
+      b == 0x09 ||
+      b == 0x3E ||
+      b == 0x3C ||
+      b == 0x2F;
 }
 
 class _PdfObject {

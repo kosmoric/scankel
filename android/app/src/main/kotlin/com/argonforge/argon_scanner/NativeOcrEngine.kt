@@ -112,10 +112,9 @@ class NativeOcrEngine : MethodChannel.MethodCallHandler {
         }
         val decoded = BitmapFactory.decodeFile(path, opts) ?: return null
 
-        val deg = readExifRotation(path)
-        val oriented = if (deg != 0) {
-            val m = Matrix().apply { postRotate(deg.toFloat()) }
-            Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, m, true).also {
+        val exifMatrix = readExifTransformMatrix(path)
+        val oriented = if (exifMatrix != null) {
+            Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, exifMatrix, true).also {
                 if (it !== decoded) decoded.recycle()
             }
         } else {
@@ -132,18 +131,30 @@ class NativeOcrEngine : MethodChannel.MethodCallHandler {
         }
     }
 
-    private fun readExifRotation(path: String): Int {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return 0
+    private fun readExifTransformMatrix(path: String): Matrix? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return null
         return try {
             val exif = ExifInterface(path)
+            val m = Matrix()
             when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
-                ExifInterface.ORIENTATION_ROTATE_90 -> 90
-                ExifInterface.ORIENTATION_ROTATE_180 -> 180
-                ExifInterface.ORIENTATION_ROTATE_270 -> 270
-                else -> 0
+                ExifInterface.ORIENTATION_ROTATE_90 -> m.postRotate(90f)
+                ExifInterface.ORIENTATION_ROTATE_180 -> m.postRotate(180f)
+                ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270f)
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.postScale(-1f, 1f)
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.postScale(1f, -1f)
+                ExifInterface.ORIENTATION_TRANSPOSE -> {
+                    m.postRotate(90f)
+                    m.postScale(-1f, 1f)
+                }
+                ExifInterface.ORIENTATION_TRANSVERSE -> {
+                    m.postRotate(270f)
+                    m.postScale(-1f, 1f)
+                }
+                else -> return null
             }
+            m
         } catch (_: Throwable) {
-            0
+            null
         }
     }
 }

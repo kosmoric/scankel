@@ -34,7 +34,8 @@ import kotlin.math.roundToInt
 class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
     private val cornerDetector = DocCornerDetector(context.applicationContext)
     private val gcdrEnhancer = GcdrNetEnhancer(context.applicationContext)
-    private val executor = Executors.newFixedThreadPool(2)
+    // Single heavy render worker guarantees peak ART heap stays under budget on 3–4 GB devices.
+    private val executor = Executors.newSingleThreadExecutor()
     private val cornerExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -50,6 +51,7 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
                 }
             }
             "detectCornersYuv" -> handleDetectCornersYuv(call, result)
+            "detectCornersBytes" -> handleDetectCornersBytes(call, result)
             "prepareWarpedBase" -> handlePrepareWarpedBase(call, result)
             "enhanceReviewFromBase" -> handleEnhanceReviewFromBase(call, result)
             "prepareReviewBundle" -> handlePrepareReviewBundle(call, result)
@@ -103,6 +105,48 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
         }
     }
 
+    private fun handleDetectCornersBytes(call: MethodCall, result: MethodChannel.Result) {
+        val bytes = call.argument<ByteArray>("bytes")
+        if (bytes == null || bytes.isEmpty()) {
+            result.success(hashMapOf("found" to false, "confidence" to 0.0, "quad" to doubleArrayOf(0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0)))
+            return
+        }
+        cornerExecutor.execute {
+            var bmp: Bitmap? = null
+            try {
+                bmp = decodeUprightDownscaled(bytes, 1024)
+                if (bmp == null) {
+                    mainHandler.post {
+                        result.success(hashMapOf("found" to false, "confidence" to 0.0, "quad" to doubleArrayOf(0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0)))
+                    }
+                    return@execute
+                }
+                val det = cornerDetector.detectFromBitmap(bmp)
+                val refined = if (det.found && !isFullFrameQuad(det.quad)) {
+                    refineQuadToEdges(bmp, det.quad)
+                } else {
+                    det.quad
+                }
+                val qDouble = DoubleArray(8) { i -> refined[i].toDouble() }
+                val payload = hashMapOf<String, Any>(
+                    "found" to det.found,
+                    "confidence" to det.confidence.toDouble(),
+                    "quad" to qDouble,
+                )
+                mainHandler.post { result.success(payload) }
+            } catch (t: Throwable) {
+                Log.e("FastImageProcessor", "detectCornersBytes error: ${t.message}", t)
+                mainHandler.post {
+                    result.success(hashMapOf("found" to false, "confidence" to 0.0, "quad" to doubleArrayOf(0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0)))
+                }
+            } finally {
+                try {
+                    bmp?.recycle()
+                } catch (_: Throwable) {}
+            }
+        }
+    }
+
     /**
      * Stage 1 of Progressive Review (~60ms): decodes captured photo at >=3600px,
      * resolves/snaps the 4-corner quad, perspective-warps to `previewMaxDim` (2000px),
@@ -122,7 +166,7 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
         executor.execute {
             try {
                 val t0 = System.currentTimeMillis()
-                val decodeCap = max(previewMaxDim * 2, 3600)
+                val decodeCap = min(max(previewMaxDim, 2800), 3200)
                 val upright = decodeUprightDownscaled(bytes, decodeCap)
                     ?: throw IllegalArgumentException("Could not decode image bytes.")
 
@@ -262,9 +306,8 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
         executor.execute {
             try {
                 val t0 = System.currentTimeMillis()
-                // Never downscale below 3600px BEFORE perspective crop so a 12MP photo
-                // preserves full sensor sharpness inside the cropped page!
-                val decodeCap = max(previewMaxDim * 2, 3600)
+                // Balance sharpness with Android 3–4 GB device RAM headroom.
+                val decodeCap = min(max(previewMaxDim, 2800), 3200)
                 val upright = decodeUprightDownscaled(bytes, decodeCap)
                     ?: throw IllegalArgumentException("Could not decode image bytes.")
 
@@ -415,9 +458,9 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
 
         executor.execute {
             try {
-                // Decode at >=3600px BEFORE perspective crop so cropped pages preserve
-                // full 12MP camera sharpness, then recycle `upright` immediately.
-                val decodeCap = max(maxDim, 3600)
+                // Decode up to 3000px BEFORE perspective crop to preserve sharpness while
+                // staying well under 150 MB peak ART heap on 3–4 GB devices.
+                val decodeCap = min(max(maxDim, 2800), 3000)
                 val upright = decodeUprightDownscaled(bytes, decodeCap)
                     ?: throw IllegalArgumentException("Could not decode image bytes.")
                 val origScaled = scaleDownIfNeeded(upright, maxDim)
@@ -557,8 +600,12 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
         val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
-        val exifDeg = readExifRotationDegrees(bytes)
-        val oriented = if (exifDeg != 0) rotateBitmapDegrees(decoded, exifDeg.toFloat()) else decoded
+        val exifMatrix = readExifTransformMatrix(bytes)
+        val oriented = if (exifMatrix != null) {
+            Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, exifMatrix, true)
+        } else {
+            decoded
+        }
         if (oriented !== decoded) decoded.recycle()
 
         val scaled = scaleDownIfNeeded(oriented, maxDim)
@@ -566,18 +613,30 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
         return scaled
     }
 
-    private fun readExifRotationDegrees(bytes: ByteArray): Int {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return 0
+    private fun readExifTransformMatrix(bytes: ByteArray): Matrix? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return null
         return try {
             val exif = ExifInterface(ByteArrayInputStream(bytes))
+            val m = Matrix()
             when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
-                ExifInterface.ORIENTATION_ROTATE_90 -> 90
-                ExifInterface.ORIENTATION_ROTATE_180 -> 180
-                ExifInterface.ORIENTATION_ROTATE_270 -> 270
-                else -> 0
+                ExifInterface.ORIENTATION_ROTATE_90 -> m.postRotate(90f)
+                ExifInterface.ORIENTATION_ROTATE_180 -> m.postRotate(180f)
+                ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270f)
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.postScale(-1f, 1f)
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.postScale(1f, -1f)
+                ExifInterface.ORIENTATION_TRANSPOSE -> {
+                    m.postRotate(90f)
+                    m.postScale(-1f, 1f)
+                }
+                ExifInterface.ORIENTATION_TRANSVERSE -> {
+                    m.postRotate(270f)
+                    m.postScale(-1f, 1f)
+                }
+                else -> return null
             }
+            m
         } catch (_: Throwable) {
-            0
+            null
         }
     }
 
@@ -1184,38 +1243,5 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
             out[i] = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
         }
         return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
-    }
-
-    private fun unsharpMask(pixels: IntArray, w: Int, h: Int, amount: Float): IntArray {
-        val out = IntArray(w * h)
-        for (y in 0 until h) {
-            val yc = y * w
-            val ym = max(0, y - 1) * w
-            val yp = min(h - 1, y + 1) * w
-            for (x in 0 until w) {
-                val xm = max(0, x - 1)
-                val xp = min(w - 1, x + 1)
-                val ci = yc + x
-                val c = pixels[ci]
-                val t = pixels[ym + x]
-                val b = pixels[yp + x]
-                val l = pixels[yc + xm]
-                val r = pixels[yc + xp]
-
-                val cR = (c shr 16) and 0xFF
-                val cG = (c shr 8) and 0xFF
-                val cB = c and 0xFF
-
-                val blurR = (cR * 4 + ((t shr 16) and 0xFF) + ((b shr 16) and 0xFF) + ((l shr 16) and 0xFF) + ((r shr 16) and 0xFF)) * 0.125f
-                val blurG = (cG * 4 + ((t shr 8) and 0xFF) + ((b shr 8) and 0xFF) + ((l shr 8) and 0xFF) + ((r shr 8) and 0xFF)) * 0.125f
-                val blurB = (cB * 4 + (t and 0xFF) + (b and 0xFF) + (l and 0xFF) + (r and 0xFF)) * 0.125f
-
-                val oR = (cR + (cR - blurR) * amount).roundToInt().coerceIn(0, 255)
-                val oG = (cG + (cG - blurG) * amount).roundToInt().coerceIn(0, 255)
-                val oB = (cB + (cB - blurB) * amount).roundToInt().coerceIn(0, 255)
-                out[ci] = (0xFF shl 24) or (oR shl 16) or (oG shl 8) or oB
-            }
-        }
-        return out
     }
 }
