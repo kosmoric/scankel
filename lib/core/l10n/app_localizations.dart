@@ -232,7 +232,6 @@ class AppLocalizations {
   String get catUtilities => t('catUtilities');
   String get searchToolsHint => t('searchToolsHint');
   String get idPhotoMaker => t('idPhotoMaker');
-  String get bookMode => t('bookMode');
   String get slidesMode => t('slidesMode');
   String get whiteboardMode => t('whiteboardMode');
   String get timestampTool => t('timestampTool');
@@ -261,8 +260,6 @@ class AppLocalizations {
   String get exportSheet4x6 => t('exportSheet4x6');
   String get zoom => t('zoom');
   String get sensitivity => t('sensitivity');
-  String get splitSave => t('splitSave');
-  String get rtlPageOrder => t('rtlPageOrder');
   String get optionalNote => t('optionalNote');
   String get stampTextLabel => t('stampTextLabel');
   String get tiled => t('tiled');
@@ -291,11 +288,6 @@ class AppLocalizations {
   String get enhancing => t('enhancing');
   String get reviewTitle => t('reviewTitle');
   String get edit => t('edit');
-  String get bookScan => t('bookScan');
-  String get bookLtrOrder => t('bookLtrOrder');
-  String get bookRtlOrder => t('bookRtlOrder');
-  String get scanNextSpread => t('scanNextSpread');
-  String get splittingSpread => t('splittingSpread');
   String get ocrPacks => t('ocrPacks');
   String get manageOcrPacks => t('manageOcrPacks');
   String get downloadPack => t('downloadPack');
@@ -494,7 +486,6 @@ class AppLocalizations {
     'tabUtilities': 'Utilities',
     'searchToolsHint': 'Search tools…',
     'idPhotoMaker': 'ID Photo Maker',
-    'bookMode': 'Book',
     'slidesMode': 'Slides',
     'whiteboardMode': 'Whiteboard',
     'timestampTool': 'Timestamp',
@@ -523,8 +514,6 @@ class AppLocalizations {
     'exportSheet4x6': 'Printable Sheet (4×6" PDF)',
     'zoom': 'Zoom',
     'sensitivity': 'Sensitivity',
-    'splitSave': 'Split & Save',
-    'rtlPageOrder': 'Right-to-Left page order',
     'optionalNote': 'Optional note',
     'stampTextLabel': 'Custom stamp text',
     'tiled': 'Tiled',
@@ -548,11 +537,6 @@ class AppLocalizations {
     'enhancing': 'Enhancing…',
     'reviewTitle': 'Review',
     'edit': 'Edit',
-    'bookScan': 'Book Scan',
-    'bookLtrOrder': 'LTR (1 | 2)',
-    'bookRtlOrder': 'RTL (2 | 1)',
-    'scanNextSpread': 'Scan Next',
-    'splittingSpread': 'Splitting spread…',
     'ocrPacks': 'OCR Languages',
     'manageOcrPacks': 'Offline OCR Packs',
     'downloadOcrPackBtn': 'Download Kurdish / Arabic OCR ({size})',
@@ -759,7 +743,6 @@ class AppLocalizations {
     'tabUtilities': 'مساعدة',
     'searchToolsHint': 'ابحث في الأدوات…',
     'idPhotoMaker': 'صانع صور الهوية',
-    'bookMode': 'كتاب',
     'slidesMode': 'شرائح',
     'whiteboardMode': 'سبورة',
     'timestampTool': 'طابع زمني',
@@ -788,8 +771,6 @@ class AppLocalizations {
     'exportSheet4x6': 'ورقة طباعة (4×6 PDF)',
     'zoom': 'تكبير',
     'sensitivity': 'الحساسية',
-    'splitSave': 'تقسيم وحفظ',
-    'rtlPageOrder': 'ترتيب الصفحات من اليمين لليسار',
     'optionalNote': 'ملاحظة اختيارية',
     'stampTextLabel': 'نص الختم المخصص',
     'tiled': 'مكرر',
@@ -813,11 +794,6 @@ class AppLocalizations {
     'enhancing': 'جارٍ التحسين…',
     'reviewTitle': 'مراجعة',
     'edit': 'تعديل',
-    'bookScan': 'مسح كتاب',
-    'bookLtrOrder': 'LTR (1 | 2)',
-    'bookRtlOrder': 'RTL (2 | 1)',
-    'scanNextSpread': 'مسح التالي',
-    'splittingSpread': 'جارٍ تقسيم الصفحتين…',
     'ocrPacks': 'لغات OCR',
     'manageOcrPacks': 'حزم OCR دون إنترنت',
     'downloadOcrPackBtn': 'تنزيل OCR الكردية / العربية ({size})',
@@ -1025,7 +1001,6 @@ class AppLocalizations {
     'tabUtilities': 'یارمەتیدەر',
     'searchToolsHint': 'گەڕان لە ئامرازەکان…',
     'idPhotoMaker': 'دروستکەری وێنەی ناسنامە',
-    'bookMode': 'کتێب',
     'slidesMode': 'سلاید',
     'whiteboardMode': 'تەختە سپی',
     'timestampTool': 'کات و بەروار',
@@ -1054,8 +1029,6 @@ class AppLocalizations {
     'exportSheet4x6': 'لاپەڕەی چاپ (4×6 PDF)',
     'zoom': 'نزیککردنەوە',
     'sensitivity': 'هەستیاری',
-    'splitSave': 'دابەشکردن و پاشەکەوت',
-    'rtlPageOrder': 'ڕیزی پەڕە لە ڕاستەوە بۆ چەپ',
     'optionalNote': 'تێبینی ئارەزوومەندانە',
     'stampTextLabel': 'دەقی مۆری تایبەت',
     'tiled': 'دووبارەکراو',
@@ -1079,11 +1052,6 @@ class AppLocalizations {
     'enhancing': 'باشتر دەکرێت…',
     'reviewTitle': 'پێداچوونەوە',
     'edit': 'دەستکاری',
-    'bookScan': 'سکانی کتێب',
-    'bookLtrOrder': 'LTR (1 | 2)',
-    'bookRtlOrder': 'RTL (2 | 1)',
-    'scanNextSpread': 'سکانی داهاتوو',
-    'splittingSpread': 'دابەشکردنی دوو پەڕە…',
     'ocrPacks': 'زمانەکانی OCR',
     'manageOcrPacks': 'پاکێجەکانی OCRی ئۆفلاین',
     'downloadOcrPackBtn': 'داگرتنی OCRی کوردی / عەرەبی ({size})',

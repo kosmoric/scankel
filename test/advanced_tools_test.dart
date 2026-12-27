@@ -7,20 +7,6 @@ import 'package:image/image.dart' as img;
 Uint8List _encodePng(img.Image image) => Uint8List.fromList(img.encodePng(image));
 
 void main() {
-  test('splitBookSpread honors LTR and RTL reading order', () async {
-    final spread = img.Image(width: 400, height: 200, numChannels: 3);
-    img.fillRect(spread, x1: 0, y1: 0, x2: 199, y2: 199, color: img.ColorRgb8(255, 0, 0));
-    img.fillRect(spread, x1: 200, y1: 0, x2: 399, y2: 199, color: img.ColorRgb8(0, 0, 255));
-    final bytes = _encodePng(spread);
-
-    final ltr = await AdvancedTools.splitBookSpread(rawBytes: bytes, splitRatio: 0.5, rtlOrder: false);
-    final rtl = await AdvancedTools.splitBookSpread(rawBytes: bytes, splitRatio: 0.5, rtlOrder: true);
-    expect(img.decodeImage(ltr[0])!.getPixel(50, 50).r, greaterThan(200));
-    expect(img.decodeImage(ltr[1])!.getPixel(50, 50).b, greaterThan(200));
-    expect(img.decodeImage(rtl[0])!.getPixel(50, 50).b, greaterThan(200));
-    expect(img.decodeImage(rtl[1])!.getPixel(50, 50).r, greaterThan(200));
-  });
-
   test('bakeTimestamp and bakeCustomStamp modify image cleanly', () async {
     final base = img.Image(width: 600, height: 400, numChannels: 3);
     img.fill(base, color: img.ColorRgb8(245, 245, 245));

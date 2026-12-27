@@ -287,44 +287,6 @@ class NativeFastImage {
     }
   }
 
-  /// Native Android 2-page book spread warp + center split with subtle gutter trim.
-  /// Returns `[page1Jpg, page2Jpg]` ordered according to [rtlOrder].
-  static Future<List<Uint8List>?> splitBookSpread({
-    required Uint8List bytes,
-    double splitRatio = 0.5,
-    double gutterTrimRatio = 0.015,
-    bool rtlOrder = false,
-    bool autoDetectQuad = true,
-    QuadPoints? quad,
-    QuadPoints? fallbackQuad,
-    int maxSpreadDim = 3200,
-    int jpegQuality = 92,
-  }) async {
-    if (!isSupported) return null;
-    try {
-      final res = await _channel.invokeListMethod<Uint8List>(
-        'splitBookSpread',
-        {
-          'bytes': bytes,
-          'splitRatio': splitRatio,
-          'gutterTrimRatio': gutterTrimRatio,
-          'rtlOrder': rtlOrder,
-          'autoDetectQuad': autoDetectQuad,
-          'maxSpreadDim': maxSpreadDim,
-          'jpegQuality': jpegQuality,
-          if (quad != null && !quad.isFullFrame) 'quad': _quadToList(quad),
-          if (fallbackQuad != null && !fallbackQuad.isFullFrame)
-            'fallbackQuad': _quadToList(fallbackQuad),
-        },
-      );
-      if (res == null || res.length != 2) return null;
-      return res;
-    } catch (e) {
-      debugPrint('NativeFastImage.splitBookSpread failed: $e');
-      return null;
-    }
-  }
-
   static Future<NativeRenderedPage?> renderAndSplitThumb({
     required Uint8List bytes,
     required DocumentFilter filter,

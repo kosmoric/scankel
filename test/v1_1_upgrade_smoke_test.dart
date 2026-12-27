@@ -2,9 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:argon_scanner/app.dart';
-import 'package:argon_scanner/core/imaging/advanced_tools.dart';
 import 'package:argon_scanner/core/l10n/app_localizations.dart';
-import 'package:argon_scanner/core/models/document_model.dart';
 import 'package:argon_scanner/core/models/filter_params.dart';
 import 'package:argon_scanner/core/ocr/ocr_pack_manager.dart';
 import 'package:argon_scanner/core/ocr/ocr_service.dart';
@@ -46,85 +44,7 @@ Uint8List _makeRichTestPage({int w = 1400, int h = 1000, int seed = 1}) {
 }
 
 void main() {
-  group('1. Book Split Mode geometry, gutter trim & LTR/RTL ordering', () {
-    test('computeBookSplitBounds trims ~1.5% center gutter symmetrically', () {
-      final b = AdvancedTools.computeBookSplitBounds(
-        width: 2000,
-        splitRatio: 0.5,
-        gutterTrimRatio: 0.015,
-      );
-      expect(b.leftStart, 0);
-      expect(b.leftWidth, 985);
-      expect(b.rightStart, 1015);
-      expect(b.rightWidth, 985);
-      expect(b.gutterPixels, 30);
-
-      // Tiny spread degrades safely without throwing.
-      final tiny = AdvancedTools.computeBookSplitBounds(width: 40);
-      expect(tiny.leftWidth, greaterThan(0));
-      expect(tiny.rightWidth, greaterThan(0));
-    });
-
-    test('splitBookSpread warps outer quad, trims dark center spine, and honors LTR vs RTL', () async {
-      // Build an open book spread with:
-      // - Outer dark desk border (10% margin)
-      // - Red left page, blue right page
-      // - Black center spine stripe (~1.4% wide) that must be trimmed away
-      const w = 1000;
-      const h = 600;
-      final spread = img.Image(width: w, height: h, numChannels: 3);
-      img.fill(spread, color: img.ColorRgb8(15, 15, 15));
-      // Book spread region: x=100..899 (width 800), y=60..539 (height 480)
-      img.fillRect(spread, x1: 100, y1: 60, x2: 494, y2: 539, color: img.ColorRgb8(230, 30, 30));
-      // Center spine shadow band x=495..504
-      img.fillRect(spread, x1: 495, y1: 60, x2: 504, y2: 539, color: img.ColorRgb8(10, 10, 10));
-      img.fillRect(spread, x1: 505, y1: 60, x2: 899, y2: 539, color: img.ColorRgb8(30, 60, 235));
-      final bytes = Uint8List.fromList(img.encodePng(spread));
-
-      const outerQuad = QuadPoints(
-        topLeft: PointF(0.10, 0.10),
-        topRight: PointF(0.90, 0.10),
-        bottomRight: PointF(0.90, 0.90),
-        bottomLeft: PointF(0.10, 0.90),
-      );
-
-      final ltr = await AdvancedTools.splitBookSpread(
-        rawBytes: bytes,
-        splitRatio: 0.5,
-        gutterTrimRatio: 0.02,
-        rtlOrder: false,
-        outerQuad: outerQuad,
-      );
-      final rtl = await AdvancedTools.splitBookSpread(
-        rawBytes: bytes,
-        splitRatio: 0.5,
-        gutterTrimRatio: 0.02,
-        rtlOrder: true,
-        outerQuad: outerQuad,
-      );
-
-      expect(ltr.length, 2);
-      expect(rtl.length, 2);
-
-      final ltrFirst = img.decodeImage(ltr[0])!;
-      final ltrSecond = img.decodeImage(ltr[1])!;
-      // Left page first in LTR (red), right page second (blue)
-      expect(ltrFirst.getPixel(ltrFirst.width ~/ 2, ltrFirst.height ~/ 2).r, greaterThan(180));
-      expect(ltrSecond.getPixel(ltrSecond.width ~/ 2, ltrSecond.height ~/ 2).b, greaterThan(180));
-
-      // Verify inner spine edge of left page is NOT dark black spine shadow!
-      expect(ltrFirst.getPixel(ltrFirst.width - 3, ltrFirst.height ~/ 2).r, greaterThan(170));
-      expect(ltrSecond.getPixel(3, ltrSecond.height ~/ 2).b, greaterThan(170));
-
-      // RTL reverses page order: right (blue) first, left (red) second!
-      final rtlFirst = img.decodeImage(rtl[0])!;
-      final rtlSecond = img.decodeImage(rtl[1])!;
-      expect(rtlFirst.getPixel(rtlFirst.width ~/ 2, rtlFirst.height ~/ 2).b, greaterThan(180));
-      expect(rtlSecond.getPixel(rtlSecond.width ~/ 2, rtlSecond.height ~/ 2).r, greaterThan(180));
-    });
-  });
-
-  group('2. Offline 4-Tier PDF Compression & Password Encryption', () {
+  group('1. Offline 4-Tier PDF Compression & Password Encryption', () {
     test('PdfCompressTier defines exact 4 graduated DPI/quality presets', () {
       expect(PdfCompressTier.light.dpi, 180.0);
       expect(PdfCompressTier.light.jpegQuality, 86);
@@ -196,7 +116,7 @@ void main() {
     });
   });
 
-  group('3. Offline OCR Pack Manager & RTL Detection', () {
+  group('2. Offline OCR Pack Manager & RTL Detection', () {
     test('maps Kurdish Sorani, Arabic & English language hints and tracks local packs', () async {
       expect(OcrPackManager.toTesseractLangArg('eng'), 'eng');
       expect(OcrPackManager.toTesseractLangArg('ara'), 'ara');
@@ -231,7 +151,7 @@ void main() {
     });
   });
 
-  group('4. Mobile (390x844) & Desktop (1280x720) UI Smoke Tests', () {
+  group('3. Mobile (390x844) & Desktop (1280x720) UI Smoke Tests', () {
     late Directory tempDir;
     late AppController controller;
 
@@ -289,7 +209,7 @@ void main() {
     }
 
     testWidgets(
-        'Mobile 390x844 full smoke: bottom tabs, Tools categories, Book mode, Compress, Protect & OCR',
+        'Mobile 390x844 full smoke: bottom tabs, Tools categories, Single|Batch camera, Compress, Protect & OCR',
         (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
@@ -310,8 +230,8 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      // On Tools tab: verify Book Scan, Compress PDF, Protect PDF & distant category jumps.
-      expect(find.text('Book Scan'), findsOneWidget);
+      // On Tools tab: verify Book Scan is removed while Compress & Protect PDF remain in Utilities.
+      expect(find.text('Book Scan'), findsNothing);
       final utilTab = find.byKey(const ValueKey<String>('tools_category_tab_4'));
       await tester.ensureVisible(utilTab);
       await tester.pumpAndSettle();
@@ -331,28 +251,23 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
-      // B) CameraScanScreen in Book mode (Kurdish `ckb` auto-defaults to RTL (2 | 1)).
+      // B) CameraScanScreen cleanly exposes Single | Batch capsule only.
       await tester.pumpWidget(
-        wrapScreen(
-          const CameraScanScreen(initialMode: CameraScanMode.book),
-          locale: const Locale('ckb'),
-        ),
+        wrapScreen(const CameraScanScreen()),
       );
       await waitUntilFound(
         tester,
-        find.byKey(const ValueKey<String>('camera_book_order_toggle')),
+        find.byKey(const ValueKey<String>('camera_mode_single')),
       );
+      await waitRealAsync(tester, ms: 200);
       await tester.pumpAndSettle();
-      expect(find.text('RTL (2 | 1)'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey<String>('camera_book_order_toggle')));
-      await tester.pumpAndSettle();
-      expect(find.text('LTR (1 | 2)'), findsOneWidget);
-      // Switch capsule Single | Batch | Book cleanly.
-      await tester.tap(find.byKey(const ValueKey<String>('camera_mode_single')));
-      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey<String>('camera_mode_single')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('camera_mode_batch')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('camera_mode_book')), findsNothing);
+      expect(find.byKey(const ValueKey<String>('camera_book_order_toggle')), findsNothing);
       await tester.tap(find.byKey(const ValueKey<String>('camera_mode_batch')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey<String>('camera_mode_book')));
+      await tester.tap(find.byKey(const ValueKey<String>('camera_mode_single')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
@@ -472,12 +387,13 @@ void main() {
       ))!;
 
       await tester.pumpWidget(
-        wrapScreen(const CameraScanScreen(initialMode: CameraScanMode.book)),
+        wrapScreen(const CameraScanScreen()),
       );
       await waitUntilFound(
         tester,
-        find.byKey(const ValueKey<String>('camera_book_order_toggle')),
+        find.byKey(const ValueKey<String>('camera_mode_single')),
       );
+      await waitRealAsync(tester, ms: 200);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 

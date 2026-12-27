@@ -12,7 +12,6 @@ import '../../core/pdf/pdf_generator.dart';
 import '../../core/state/app_controller.dart';
 import '../../ui/widgets/glass_surface.dart';
 import '../../ui/widgets/tool_icon.dart';
-import '../capture/camera_scan_screen.dart';
 import '../capture/capture_review_screen.dart';
 import '../capture/id_card_flow_screen.dart';
 import '../document/document_detail_screen.dart';
@@ -329,32 +328,6 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
     );
   }
 
-  Future<void> _openBookScan() async {
-    final ctrl = context.read<AppController>();
-    final reviewed = await Navigator.of(context).push<CaptureReviewResult>(
-      SmoothFadeSlideRoute<CaptureReviewResult>(
-        builder: (_) => CameraScanScreen(
-          initialAutoCapture: ctrl.settings.autoCaptureEnabled,
-          initialMode: CameraScanMode.book,
-          openReviewDirectly: true,
-        ),
-      ),
-    );
-    if (reviewed == null || !mounted) return;
-    final doc = await ctrl.createDocumentFromImages(
-      images: reviewed.originalPages,
-      quads: reviewed.quads,
-      filters: reviewed.filters,
-      autoDetectEdges: false,
-    );
-    if (!mounted) return;
-    Navigator.of(context).push(
-      SmoothFadeSlideRoute(
-        builder: (_) => DocumentDetailScreen(documentId: doc.id),
-      ),
-    );
-  }
-
   Future<void> _openPdfQuickAction(
     PdfQuickActionKind kind,
     String title,
@@ -459,11 +432,6 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
                 ),
               );
             },
-          ),
-          _ToolItem(
-            kind: ToolIconKind.bookMode,
-            label: l10n.bookScan,
-            onTap: _openBookScan,
           ),
           _ToolItem(
             kind: ToolIconKind.slidesMode,

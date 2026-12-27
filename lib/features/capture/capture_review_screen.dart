@@ -13,22 +13,16 @@ import '../../core/state/app_controller.dart';
 import '../../ui/widgets/glass_surface.dart';
 import '../editor/crop_screen.dart';
 
-/// Result returned when the user approves captured page(s) in [CaptureReviewScreen]
-/// or taps "+ Scan Next" to continue capturing additional book spreads / pages.
+/// Result returned when the user approves captured page(s) in [CaptureReviewScreen].
 class CaptureReviewResult {
   final List<Uint8List> originalPages;
   final List<QuadPoints> quads;
   final List<FilterParams> filters;
 
-  /// When true, the caller (`CameraScanScreen`) keeps these reviewed pages in
-  /// its session queue and resumes live capture for the next spread/page.
-  final bool continueScanning;
-
   const CaptureReviewResult({
     required this.originalPages,
     required this.quads,
     required this.filters,
-    this.continueScanning = false,
   });
 }
 
@@ -46,18 +40,10 @@ class CaptureReviewScreen extends StatefulWidget {
   /// high-res DocCornerNet misses or returns low confidence on the saved JPEG.
   final List<QuadPoints>? liveFallbackQuads;
   final DocumentFilter initialFilter;
-  final List<FilterParams>? initialFilters;
 
   /// When true, native Android DocCornerNet detects corners & perspective-warps
   /// any page whose initial quad is full-frame during the single fast pass.
   final bool autoDetectQuad;
-
-  /// When true (e.g., Book Scan mode), exposes a "+ Scan Next" pill to snap
-  /// another spread while preserving all already-reviewed pages.
-  final bool allowScanNext;
-
-  /// Optional starting page index when returning with newly added spreads.
-  final int initialIndex;
 
   const CaptureReviewScreen({
     super.key,
@@ -65,10 +51,7 @@ class CaptureReviewScreen extends StatefulWidget {
     this.initialQuads,
     this.liveFallbackQuads,
     this.initialFilter = DocumentFilter.magicColor,
-    this.initialFilters,
     this.autoDetectQuad = false,
-    this.allowScanNext = false,
-    this.initialIndex = 0,
   });
 
   @override
@@ -134,13 +117,10 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
     );
     _filters = List<FilterParams>.generate(
       widget.pages.length,
-      (i) => (widget.initialFilters != null && i < widget.initialFilters!.length)
-          ? widget.initialFilters![i]
-          : FilterParams(filter: widget.initialFilter),
+      (_) => FilterParams(filter: widget.initialFilter),
     );
-    _index = widget.initialIndex.clamp(0, widget.pages.length - 1);
     _loadCurrentPage(
-      animateSweep: _filters[_index].filter != DocumentFilter.original,
+      animateSweep: widget.initialFilter != DocumentFilter.original,
     );
   }
 
@@ -649,91 +629,40 @@ class _CaptureReviewScreenState extends State<CaptureReviewScreen>
             ),
           ),
 
-          // Multi-page smoked-glass switcher (+ optional Scan Next pill in Book mode)
-          if (_originals.length > 1 || widget.allowScanNext)
+          // Multi-page smoked-glass switcher for batch scans
+          if (_originals.length > 1)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Wrap(
-                alignment: WrapAlignment.center,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  if (_originals.length > 1)
-                    KosmoricGlass(
-                      forceDark: true,
-                      borderRadius: BorderRadius.circular(999),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 4, vertical: 1),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            icon: const Icon(Icons.chevron_left,
-                                color: Colors.white),
-                            onPressed:
-                                _index > 0 ? () => _goPage(_index - 1) : null,
-                          ),
-                          Text(
-                            '${_index + 1} / ${_originals.length}',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            icon: const Icon(Icons.chevron_right,
-                                color: Colors.white),
-                            onPressed: _index < _originals.length - 1
-                                ? () => _goPage(_index + 1)
-                                : null,
-                          ),
-                        ],
+              child: KosmoricGlass(
+                forceDark: true,
+                borderRadius: BorderRadius.circular(999),
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.chevron_left, color: Colors.white),
+                      onPressed: _index > 0 ? () => _goPage(_index - 1) : null,
+                    ),
+                    Text(
+                      '${_index + 1} / ${_originals.length}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                  if (widget.allowScanNext)
-                    TactileScale(
-                      pressedScale: 0.94,
-                      child: GestureDetector(
-                        key: const ValueKey<String>('review_scan_next_btn'),
-                        onTap: () => Navigator.of(context).pop(
-                          CaptureReviewResult(
-                            originalPages: _originals,
-                            quads: _quads,
-                            filters: _filters,
-                            continueScanning: true,
-                          ),
-                        ),
-                        child: KosmoricGlass(
-                          forceDark: true,
-                          borderRadius: BorderRadius.circular(999),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 13,
-                            vertical: 8.5,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.add_a_photo_outlined,
-                                  size: 16, color: Colors.white),
-                              const SizedBox(width: 6),
-                              Text(
-                                l10n.scanNextSpread,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon:
+                          const Icon(Icons.chevron_right, color: Colors.white),
+                      onPressed: _index < _originals.length - 1
+                          ? () => _goPage(_index + 1)
+                          : null,
                     ),
-                ],
+                  ],
+                ),
               ),
             ),
 

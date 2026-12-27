@@ -14,7 +14,6 @@ enum ToolIconKind {
   signature,
   allTools,
   idPhotoMaker,
-  bookMode,
   slidesMode,
   whiteboardMode,
   timestampTool,
@@ -330,27 +329,6 @@ class _ToolIconPainter extends CustomPainter {
           ..quadraticBezierTo(w * 0.76, h * 0.56, w * 0.76, h * 0.82)
           ..close();
         canvas.drawPath(shoulders, white);
-        break;
-
-      case ToolIconKind.bookMode:
-        final left = Path()
-          ..moveTo(w * 0.08, h * 0.22)
-          ..quadraticBezierTo(w * 0.32, h * 0.18, w * 0.47, h * 0.27)
-          ..lineTo(w * 0.47, h * 0.82)
-          ..quadraticBezierTo(w * 0.32, h * 0.73, w * 0.08, h * 0.77)
-          ..close();
-        final right = Path()
-          ..moveTo(w * 0.92, h * 0.22)
-          ..quadraticBezierTo(w * 0.68, h * 0.18, w * 0.53, h * 0.27)
-          ..lineTo(w * 0.53, h * 0.82)
-          ..quadraticBezierTo(w * 0.68, h * 0.73, w * 0.92, h * 0.77)
-          ..close();
-        canvas.drawPath(left, fill);
-        canvas.drawPath(right, fill);
-        for (final yy in [0.40, 0.52, 0.64]) {
-          canvas.drawLine(Offset(w * 0.17, h * yy), Offset(w * 0.38, h * (yy + 0.02)), whiteStroke..strokeWidth = w * 0.06);
-          canvas.drawLine(Offset(w * 0.62, h * (yy + 0.02)), Offset(w * 0.83, h * yy), whiteStroke..strokeWidth = w * 0.06);
-        }
         break;
 
       case ToolIconKind.slidesMode:
