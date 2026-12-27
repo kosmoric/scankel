@@ -4,6 +4,7 @@ import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/capture/media_picker.dart';
+import '../../core/imaging/advanced_tools.dart';
 import '../../core/imaging/edge_detector.dart';
 import '../../core/imaging/native_fast_image.dart';
 import '../../core/l10n/app_localizations.dart';
@@ -11,6 +12,9 @@ import '../../core/models/document_model.dart';
 import '../../core/models/filter_params.dart';
 import '../../ui/widgets/glass_surface.dart';
 import 'capture_review_screen.dart';
+
+/// Live camera capture mode in [CameraScanScreen].
+enum CameraScanMode { single, batch, book }
 
 /// Live camera scanner supporting:
 /// - Android: Live preview, flash toggle, real-time edge overlay, auto-capture, batch queue
@@ -34,6 +38,9 @@ class CameraScanScreen extends StatefulWidget {
   /// with a [CaptureReviewResult] when the user approves.
   final bool openReviewDirectly;
 
+  /// Initial capture mode (`single`, `batch`, or 2-page `book` spread scanner).
+  final CameraScanMode initialMode;
+
   const CameraScanScreen({
     super.key,
     this.singleShot = false,
@@ -41,6 +48,7 @@ class CameraScanScreen extends StatefulWidget {
     this.initialAutoCapture = false,
     this.noticeMessage,
     this.openReviewDirectly = false,
+    this.initialMode = CameraScanMode.single,
   });
 
   @override
@@ -56,11 +64,19 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
 
   FlashMode _flashMode = FlashMode.off;
   bool _autoCapture = false;
-  bool _batchMode = false;
+  late CameraScanMode _mode;
+  bool _bookRtlOrder = false;
+  bool _userToggledBookOrder = false;
+  bool _splittingBook = false;
   final List<Uint8List> _batch = [];
-  final GlobalKey _modeStackKey = GlobalKey();
-  final List<GlobalKey> _modeItemKeys = [GlobalKey(), GlobalKey()];
   final List<QuadPoints> _batchQuads = [];
+  final List<FilterParams> _batchFilters = [];
+  final GlobalKey _modeStackKey = GlobalKey();
+  final List<GlobalKey> _modeItemKeys = [
+    GlobalKey(),
+    GlobalKey(),
+    GlobalKey(),
+  ];
 
   // Tap-to-focus indicator state
   Offset? _focusPoint;
@@ -85,7 +101,19 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
   void initState() {
     super.initState();
     _autoCapture = widget.initialAutoCapture;
+    _mode = widget.singleShot ? CameraScanMode.single : widget.initialMode;
     _initCamera();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_userToggledBookOrder) {
+      final code = Localizations.maybeLocaleOf(context)?.languageCode ??
+          AppLocalizations.of(context).locale.languageCode;
+      // Auto-default Kurdish Sorani (`ckb`) & Arabic (`ar`) books to RTL (2 | 1).
+      _bookRtlOrder = code == 'ckb' || code == 'ar';
+    }
   }
 
   Future<void> _initCamera() async {
@@ -341,7 +369,13 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
 
   Future<void> _openReviewOverlay(
     List<Uint8List> pages, {
+    List<QuadPoints>? initialQuads,
     List<QuadPoints>? fallbackQuads,
+    List<FilterParams>? initialFilters,
+    bool autoDetectQuad = true,
+    bool allowScanNext = false,
+    int initialIndex = 0,
+    int removeOnRetakeCount = 0,
   }) async {
     final reviewed = await Navigator.of(context).push<CaptureReviewResult>(
       PageRouteBuilder<CaptureReviewResult>(
@@ -352,10 +386,14 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
           color: const Color(0xFF0A0A0A),
           child: CaptureReviewScreen(
             pages: pages,
-            initialQuads: List<QuadPoints>.filled(pages.length, QuadPoints.full),
+            initialQuads: initialQuads ??
+                List<QuadPoints>.filled(pages.length, QuadPoints.full),
             liveFallbackQuads: fallbackQuads,
             initialFilter: DocumentFilter.magicColor,
-            autoDetectQuad: true,
+            initialFilters: initialFilters,
+            autoDetectQuad: autoDetectQuad,
+            allowScanNext: allowScanNext,
+            initialIndex: initialIndex,
           ),
         ),
         transitionsBuilder: (_, animation, _, child) => FadeTransition(
@@ -366,10 +404,37 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
     );
     if (!mounted) return;
     if (reviewed != null) {
-      Navigator.of(context).pop<CaptureReviewResult>(reviewed);
-      return;
+      if (reviewed.continueScanning) {
+        // User tapped "+ Scan Next": preserve reviewed pages/edits and resume Book capture.
+        setState(() {
+          _batch
+            ..clear()
+            ..addAll(reviewed.originalPages);
+          _batchQuads
+            ..clear()
+            ..addAll(reviewed.quads);
+          _batchFilters
+            ..clear()
+            ..addAll(reviewed.filters);
+        });
+      } else {
+        Navigator.of(context).pop<CaptureReviewResult>(reviewed);
+        return;
+      }
+    } else if (removeOnRetakeCount > 0 && _batch.length >= removeOnRetakeCount) {
+      // User tapped Retake after splitting a book spread -> discard the last spread cleanly.
+      setState(() {
+        final keep = _batch.length - removeOnRetakeCount;
+        _batch.removeRange(keep, _batch.length);
+        if (_batchQuads.length > keep) {
+          _batchQuads.removeRange(keep, _batchQuads.length);
+        }
+        if (_batchFilters.length > keep) {
+          _batchFilters.removeRange(keep, _batchFilters.length);
+        }
+      });
     }
-    // User tapped Retake -> resume live camera right here with ZERO Home flash!
+    // Resume live camera right here with ZERO Home flash!
     final ctrl = _controller;
     if (ctrl != null && Platform.isAndroid && !ctrl.value.isStreamingImages) {
       _startImageStream(ctrl);
@@ -396,9 +461,69 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
     } catch (_) {}
   }
 
+  Future<void> _handleBookSpreadBytes(
+    Uint8List spreadBytes, {
+    QuadPoints? fallbackQuad,
+  }) async {
+    setState(() => _splittingBook = true);
+    try {
+      final splitPages = await AdvancedTools.splitBookSpreadAuto(
+        rawBytes: spreadBytes,
+        splitRatio: 0.5,
+        gutterTrimRatio: 0.015,
+        rtlOrder: _bookRtlOrder,
+        fallbackQuad: fallbackQuad,
+        autoDetectQuad: true,
+      );
+      if (!mounted) return;
+
+      final startIdx = _batch.length;
+      setState(() {
+        _batch.addAll(splitPages);
+        _batchQuads.addAll(List<QuadPoints>.filled(splitPages.length, QuadPoints.full));
+        _batchFilters.addAll(
+          List<FilterParams>.filled(
+            splitPages.length,
+            const FilterParams(filter: DocumentFilter.magicColor),
+          ),
+        );
+        _smoothedQuad = null;
+        _missedFrames = 0;
+        _prevLumaSample = null;
+        _resetStability();
+        _splittingBook = false;
+      });
+
+      if (widget.openReviewDirectly) {
+        await _openReviewOverlay(
+          List<Uint8List>.from(_batch),
+          initialQuads: List<QuadPoints>.from(_batchQuads),
+          initialFilters: List<FilterParams>.from(_batchFilters),
+          autoDetectQuad: false,
+          allowScanNext: true,
+          initialIndex: startIdx,
+          removeOnRetakeCount: splitPages.length,
+        );
+      } else {
+        Navigator.of(context).pop<List<Uint8List>>(List<Uint8List>.from(_batch));
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _splittingBook = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Book split failed: $e')),
+        );
+        final ctrl = _controller;
+        if (ctrl != null && Platform.isAndroid && !ctrl.value.isStreamingImages) {
+          _startImageStream(ctrl);
+        }
+      }
+    }
+  }
+
   Future<void> _capturePhoto() async {
     final ctrl = _controller;
-    if (ctrl == null || _capturing || !ctrl.value.isInitialized) return;
+    if (ctrl == null || _capturing || _splittingBook || !ctrl.value.isInitialized) return;
     // Snapshot the active live quad BEFORE stopping the stream.
     final liveQuad = _smoothedQuad ?? QuadPoints.full;
     setState(() => _capturing = true);
@@ -410,7 +535,13 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
       final bytes = await xfile.readAsBytes();
       if (!mounted) return;
 
-      if (widget.singleShot || !_batchMode) {
+      if (!widget.singleShot && _mode == CameraScanMode.book) {
+        setState(() => _capturing = false);
+        await _handleBookSpreadBytes(bytes, fallbackQuad: liveQuad);
+        return;
+      }
+
+      if (widget.singleShot || _mode == CameraScanMode.single) {
         if (widget.openReviewDirectly) {
           await _openReviewOverlay([bytes], fallbackQuads: [liveQuad]);
         } else {
@@ -422,6 +553,7 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
       setState(() {
         _batch.add(bytes);
         _batchQuads.add(liveQuad);
+        _batchFilters.add(const FilterParams(filter: DocumentFilter.magicColor));
         _smoothedQuad = null;
         _missedFrames = 0;
         _prevLumaSample = null;
@@ -443,7 +575,9 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
   }
 
   Future<void> _pickFromGallery() async {
-    final files = await MediaPicker.pickImages(multiple: !widget.singleShot);
+    final files = await MediaPicker.pickImages(
+      multiple: !widget.singleShot && _mode != CameraScanMode.book,
+    );
     if (files.isEmpty) return;
 
     final loaded = <Uint8List>[];
@@ -452,12 +586,23 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
     }
     if (loaded.isEmpty || !mounted) return;
 
+    if (!widget.singleShot && _mode == CameraScanMode.book) {
+      await _handleBookSpreadBytes(loaded.first);
+      return;
+    }
+
     if (widget.singleShot) {
       Navigator.of(context).pop<List<Uint8List>>([loaded.first]);
     } else {
       setState(() {
         _batch.addAll(loaded);
         _batchQuads.addAll(List<QuadPoints>.filled(loaded.length, QuadPoints.full));
+        _batchFilters.addAll(
+          List<FilterParams>.filled(
+            loaded.length,
+            const FilterParams(filter: DocumentFilter.magicColor),
+          ),
+        );
       });
     }
   }
@@ -469,13 +614,23 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
     }
     final pages = List<Uint8List>.from(_batch);
     final fallbacks = List<QuadPoints>.from(_batchQuads);
+    final filters = _batchFilters.length == pages.length
+        ? List<FilterParams>.from(_batchFilters)
+        : null;
     if (widget.openReviewDirectly) {
       final ctrl = _controller;
       if (ctrl != null && ctrl.value.isStreamingImages) {
         await ctrl.stopImageStream();
       }
       if (!mounted) return;
-      await _openReviewOverlay(pages, fallbackQuads: fallbacks);
+      await _openReviewOverlay(
+        pages,
+        initialQuads: _mode == CameraScanMode.book ? fallbacks : null,
+        fallbackQuads: fallbacks,
+        initialFilters: filters,
+        autoDetectQuad: _mode != CameraScanMode.book,
+        allowScanNext: _mode == CameraScanMode.book,
+      );
       return;
     }
     Navigator.of(context).pop<List<Uint8List>>(pages);
@@ -512,7 +667,10 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
           icon: const Icon(Icons.close_rounded, size: 26),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: Text(widget.promptLabel ?? l10n.scan),
+        title: Text(
+          widget.promptLabel ??
+              (_mode == CameraScanMode.book ? l10n.bookScan : l10n.scan),
+        ),
         actions: [
           if (Platform.isAndroid && _controller != null) ...[
             IconButton(
@@ -557,36 +715,61 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
                     child: CircularProgressIndicator(color: Colors.white),
                   )
                 : _controller == null
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(28),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.videocam_off_outlined,
-                                  color: Colors.white70, size: 48),
-                              const SizedBox(height: 16),
-                              Text(
-                                _errorMessage ?? 'Camera unavailable',
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 14,
+                    ? Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          if (!widget.singleShot &&
+                              _mode == CameraScanMode.book)
+                            IgnorePointer(
+                              child: CustomPaint(
+                                painter: _BookSpineGuidePainter(
+                                  rtlOrder: _bookRtlOrder,
                                 ),
                               ),
-                              const SizedBox(height: 20),
-                              FilledButton.icon(
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: Colors.white,
-                                  foregroundColor: Colors.black,
-                                ),
-                                onPressed: _pickFromGallery,
-                                icon: const Icon(Icons.upload_file),
-                                label: Text(l10n.importFiles),
+                            ),
+                          Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(28),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.videocam_off_outlined,
+                                      color: Colors.white70, size: 48),
+                                  const SizedBox(height: 16),
+                                  Text(
+                                    _errorMessage ?? 'Camera unavailable',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 20),
+                                  FilledButton.icon(
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: Colors.white,
+                                      foregroundColor: Colors.black,
+                                    ),
+                                    onPressed: _pickFromGallery,
+                                    icon: const Icon(Icons.upload_file),
+                                    label: Text(l10n.importFiles),
+                                  ),
+                                ],
                               ),
-                            ],
+                            ),
                           ),
-                        ),
+                          if (!widget.singleShot &&
+                              _mode == CameraScanMode.book)
+                            Positioned(
+                              top: 14,
+                              left: 0,
+                              right: 0,
+                              child: Center(
+                                child: _buildBookOrderToggle(l10n),
+                              ),
+                            ),
+                          if (_splittingBook) _buildSplittingOverlay(l10n),
+                        ],
                       )
                     : LayoutBuilder(
                         builder: (context, constraints) {
@@ -652,6 +835,27 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
                                     progress: _holdProgress,
                                   ),
                                 ),
+                              if (!widget.singleShot &&
+                                  _mode == CameraScanMode.book)
+                                IgnorePointer(
+                                  child: CustomPaint(
+                                    size: viewSize,
+                                    painter: _BookSpineGuidePainter(
+                                      rtlOrder: _bookRtlOrder,
+                                    ),
+                                  ),
+                                ),
+                              if (!widget.singleShot &&
+                                  _mode == CameraScanMode.book)
+                                Positioned(
+                                  top: widget.noticeMessage != null ? 58 : 14,
+                                  left: 0,
+                                  right: 0,
+                                  child: Center(
+                                    child: _buildBookOrderToggle(l10n),
+                                  ),
+                                ),
+                              if (_splittingBook) _buildSplittingOverlay(l10n),
                               if (widget.noticeMessage != null)
                                 Positioned(
                                   top: 12,
@@ -740,6 +944,9 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
                                   if (idx < _batchQuads.length) {
                                     _batchQuads.removeAt(idx);
                                   }
+                                  if (idx < _batchFilters.length) {
+                                    _batchFilters.removeAt(idx);
+                                  }
                                 }),
                                 child: Container(
                                   padding: const EdgeInsets.all(2),
@@ -758,7 +965,7 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
                     ),
                     const SizedBox(height: 12),
                   ],
-                  // Floating Single | Batch smoked-glass capsule with gliding active pill
+                  // Floating Single | Batch | Book smoked-glass capsule with gliding active pill
                   if (!widget.singleShot) ...[
                     KosmoricGlass(
                       forceDark: true,
@@ -772,7 +979,7 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
                           LiquidSpringPill(
                             stackKey: _modeStackKey,
                             itemKeys: _modeItemKeys,
-                            selectedIndex: _batchMode ? 1 : 0,
+                            selectedIndex: _mode.index,
                             axis: Axis.horizontal,
                             variant: LiquidPillVariant.solidMonochrome,
                             forceDark: true,
@@ -781,24 +988,27 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              for (final (idx, isBatch, label) in [
-                                (0, false, l10n.singleMode),
-                                (1, true, l10n.batchMode),
+                              for (final (idx, modeVal, label) in [
+                                (0, CameraScanMode.single, l10n.singleMode),
+                                (1, CameraScanMode.batch, l10n.batchMode),
+                                (2, CameraScanMode.book, l10n.bookMode),
                               ])
                                 TactileScale(
                                   key: _modeItemKeys[idx],
                                   pressedScale: 0.95,
                                   child: GestureDetector(
+                                    key: ValueKey<String>(
+                                        'camera_mode_${modeVal.name}'),
                                     behavior: HitTestBehavior.opaque,
                                     onTap: () {
-                                      if (_batchMode != isBatch) {
+                                      if (_mode != modeVal) {
                                         HapticFeedback.selectionClick();
-                                        setState(() => _batchMode = isBatch);
+                                        setState(() => _mode = modeVal);
                                       }
                                     },
                                     child: Padding(
                                       padding: const EdgeInsets.symmetric(
-                                        horizontal: 17,
+                                        horizontal: 15,
                                         vertical: 6.5,
                                       ),
                                       child: Text(
@@ -806,7 +1016,7 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
                                         style: TextStyle(
                                           fontSize: 12.5,
                                           fontWeight: FontWeight.w600,
-                                          color: _batchMode == isBatch
+                                          color: _mode == modeVal
                                               ? Colors.black
                                               : Colors.white70,
                                         ),
@@ -965,6 +1175,156 @@ class _CameraScanScreenState extends State<CameraScanScreen> {
       ),
     );
   }
+  Widget _buildBookOrderToggle(AppLocalizations l10n) {
+    return TactileScale(
+      pressedScale: 0.94,
+      child: GestureDetector(
+        key: const ValueKey<String>('camera_book_order_toggle'),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          setState(() {
+            _userToggledBookOrder = true;
+            _bookRtlOrder = !_bookRtlOrder;
+          });
+        },
+        child: KosmoricGlass(
+          forceDark: true,
+          borderRadius: BorderRadius.circular(999),
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6.5),
+          blurSigma: 14,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.menu_book_outlined,
+                  size: 14.5, color: Colors.white),
+              const SizedBox(width: 6),
+              Text(
+                _bookRtlOrder ? l10n.bookRtlOrder : l10n.bookLtrOrder,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.2,
+                ),
+              ),
+              const SizedBox(width: 4),
+              const Icon(Icons.swap_horiz_rounded,
+                  size: 15, color: Colors.white70),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSplittingOverlay(AppLocalizations l10n) {
+    return Positioned.fill(
+      child: ColoredBox(
+        color: const Color(0x99000000),
+        child: Center(
+          child: KosmoricGlass(
+            forceDark: true,
+            borderRadius: BorderRadius.circular(18),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.2,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  l10n.splittingSpread,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Subtle vertical dashed center spine line + `"1"` / `"2"` page indicators
+/// for 2-page open book capture (automatically mirroring for RTL Kurdish/Arabic).
+class _BookSpineGuidePainter extends CustomPainter {
+  final bool rtlOrder;
+
+  const _BookSpineGuidePainter({required this.rtlOrder});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cx = size.width * 0.5;
+    final gutterHalf = (size.width * 0.0075).clamp(2.0, 8.0);
+
+    // Subtle center spine gutter band indicating the ~1.5% trim zone
+    canvas.drawRect(
+      Rect.fromLTRB(cx - gutterHalf, 0, cx + gutterHalf, size.height),
+      Paint()..color = Colors.black.withAlpha(52),
+    );
+
+    // Crisp dashed vertical spine guide line
+    final dashPaint = Paint()
+      ..color = Colors.white.withAlpha(205)
+      ..strokeWidth = 1.7
+      ..strokeCap = StrokeCap.round;
+    const dashLen = 9.0;
+    const gapLen = 7.0;
+    for (double y = 52; y < size.height - 20; y += dashLen + gapLen) {
+      canvas.drawLine(
+        Offset(cx, y),
+        Offset(cx, (y + dashLen).clamp(0, size.height - 20)),
+        dashPaint,
+      );
+    }
+
+    // Subtle monochrome "1" and "2" page badges centered in each half
+    void drawPageIndicator(String number, double xCenter) {
+      final center = Offset(xCenter, size.height * 0.5);
+      canvas.drawCircle(
+        center,
+        18,
+        Paint()..color = const Color(0xAA09090B),
+      );
+      canvas.drawCircle(
+        center,
+        18,
+        Paint()
+          ..color = Colors.white.withAlpha(110)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.1,
+      );
+      final tp = TextPainter(
+        text: TextSpan(
+          text: number,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, center - Offset(tp.width / 2, tp.height / 2));
+    }
+
+    drawPageIndicator(rtlOrder ? '2' : '1', size.width * 0.25);
+    drawPageIndicator(rtlOrder ? '1' : '2', size.width * 0.75);
+  }
+
+  @override
+  bool shouldRepaint(covariant _BookSpineGuidePainter oldDelegate) =>
+      oldDelegate.rtlOrder != rtlOrder;
 }
 
 class _LiveQuadPainter extends CustomPainter {

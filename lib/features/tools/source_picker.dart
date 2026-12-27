@@ -228,9 +228,11 @@ class ToolSourcePicker {
       final path = picked?.path;
       if (path == null) return null;
       final f = File(path);
-      final pdfBytes = await f.readAsBytes();
       final images = renderPdfImages
-          ? await PdfTools.renderPagesToPng(pdfBytes, dpi: pdfDpi)
+          ? await PdfTools.renderPagesToPng(
+              await f.readAsBytes(),
+              dpi: pdfDpi,
+            )
           : <Uint8List>[];
       return ToolSource(
         title: p.basenameWithoutExtension(path),

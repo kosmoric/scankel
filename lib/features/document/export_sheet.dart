@@ -12,6 +12,8 @@ import '../../core/models/filter_params.dart';
 import '../../core/pdf/pdf_generator.dart';
 import '../../core/state/app_controller.dart';
 import '../../ui/widgets/glass_surface.dart';
+import '../tools/pdf_quick_action_screen.dart';
+import '../tools/source_picker.dart';
 
 /// Modal bottom sheet for exporting documents as PDF, JPG, or PNG with ZERO watermarks,
 /// optional PDF compression profiles, and optional ISO 32000-1 password encryption.
@@ -35,17 +37,43 @@ class ExportSheet extends StatefulWidget {
 
 class _ExportSheetState extends State<ExportSheet> {
   ExportFormat _format = ExportFormat.pdf;
-  late PdfCompression _compression;
+  late PdfCompressTier _tier;
   bool _enablePassword = false;
   final TextEditingController _passwordCtrl = TextEditingController();
+  final TextEditingController _confirmCtrl = TextEditingController();
   bool _obscure = true;
+  bool _obscureConfirm = true;
+  String? _passwordError;
   bool _exporting = false;
   String? _status;
 
   @override
   void initState() {
     super.initState();
-    _compression = context.read<AppController>().settings.defaultCompression;
+    _tier = context.read<AppController>().settings.defaultCompression.asTier;
+  }
+
+  Future<void> _openDedicatedPdfTool(PdfQuickActionKind kind) async {
+    final ctrl = context.read<AppController>();
+    final nav = Navigator.of(context);
+    final pages = <Uint8List>[];
+    for (final page in widget.document.pages) {
+      pages.add(await ctrl.repository.readProcessedBytes(page));
+    }
+    if (!mounted || pages.isEmpty) return;
+    nav.pop();
+    nav.push(
+      SmoothFadeSlideRoute(
+        builder: (_) => PdfQuickActionScreen(
+          kind: kind,
+          source: ToolSource(
+            title: widget.document.title,
+            pageImages: pages,
+            libraryDoc: widget.document,
+          ),
+        ),
+      ),
+    );
   }
 
   String _sanitizeName(String name) =>
@@ -53,13 +81,16 @@ class _ExportSheetState extends State<ExportSheet> {
 
   Future<void> _export({required bool shareAfter}) async {
     final l10n = AppLocalizations.of(context);
-    if (_format == ExportFormat.pdf &&
-        _enablePassword &&
-        _passwordCtrl.text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.enterPasswordOrDisable)),
-      );
-      return;
+    if (_format == ExportFormat.pdf && _enablePassword) {
+      if (_passwordCtrl.text.isEmpty) {
+        setState(() => _passwordError = l10n.enterPasswordOrDisable);
+        return;
+      }
+      if (_passwordCtrl.text != _confirmCtrl.text) {
+        setState(() => _passwordError = l10n.passwordsDoNotMatch);
+        return;
+      }
+      setState(() => _passwordError = null);
     }
 
     setState(() {
@@ -81,10 +112,11 @@ class _ExportSheetState extends State<ExportSheet> {
         final pdfBytes = await PdfGenerator.buildPdf(
           pageImages: pageBytes,
           title: widget.document.title,
-          compression: _compression,
+          tier: _tier,
           isIdCard: widget.document.isIdCard,
           idCardCutBorder: ctrl.settings.idCardCutBorder,
           password: _enablePassword ? _passwordCtrl.text : null,
+          scratchDir: ctrl.paths.tempDir,
         );
 
         final sizeStr = PdfGenerator.formatBytes(pdfBytes.length);
@@ -159,8 +191,8 @@ class _ExportSheetState extends State<ExportSheet> {
           final raw = await ctrl.repository.readProcessedBytes(page);
           final outBytes = await ImagePipeline.encodeForExport(
             sourceBytes: raw,
-            maxLongEdge: _compression.maxLongEdge,
-            jpegQuality: _compression.jpegQuality,
+            maxLongEdge: _tier.maxLongEdge,
+            jpegQuality: _tier.jpegQuality,
             asPng: asPng,
           );
           totalBytes += outBytes.length;
@@ -228,6 +260,7 @@ class _ExportSheetState extends State<ExportSheet> {
   @override
   void dispose() {
     _passwordCtrl.dispose();
+    _confirmCtrl.dispose();
     super.dispose();
   }
 
@@ -241,127 +274,201 @@ class _ExportSheetState extends State<ExportSheet> {
       borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       child: SafeArea(
         top: false,
-        child: Padding(
+        child: SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottomInset),
           child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                l10n.export,
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-              ),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  l10n.noWatermark,
-                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          Text(l10n.format, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 8),
-          SegmentedButton<ExportFormat>(
-            segments: const [
-              ButtonSegment(value: ExportFormat.pdf, label: Text('PDF')),
-              ButtonSegment(value: ExportFormat.jpg, label: Text('JPG')),
-              ButtonSegment(value: ExportFormat.png, label: Text('PNG')),
-            ],
-            selected: {_format},
-            showSelectedIcon: false,
-            onSelectionChanged: (s) => setState(() => _format = s.first),
-          ),
-          const SizedBox(height: 16),
-          Text(l10n.compression,
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 8),
-          SegmentedButton<PdfCompression>(
-            segments: [
-              ButtonSegment(
-                value: PdfCompression.original,
-                label: Text(l10n.original),
-              ),
-              ButtonSegment(
-                value: PdfCompression.medium,
-                label: Text(l10n.medium),
-              ),
-              ButtonSegment(
-                value: PdfCompression.small,
-                label: Text(l10n.small),
-              ),
-            ],
-            selected: {_compression},
-            showSelectedIcon: false,
-            onSelectionChanged: (s) => setState(() => _compression = s.first),
-          ),
-          if (_format == ExportFormat.pdf) ...[
-            const SizedBox(height: 14),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(l10n.passwordProtect, style: const TextStyle(fontSize: 14)),
-              value: _enablePassword,
-              onChanged: (v) => setState(() => _enablePassword = v),
-            ),
-            if (_enablePassword)
-              TextField(
-                controller: _passwordCtrl,
-                obscureText: _obscure,
-                decoration: InputDecoration(
-                  hintText: l10n.passwordHint,
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                    ),
-                    onPressed: () => setState(() => _obscure = !_obscure),
+              Row(
+                children: [
+                  Text(
+                    l10n.export,
+                    style: const TextStyle(
+                        fontSize: 18, fontWeight: FontWeight.w600),
                   ),
-                ),
+                  const Spacer(),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: cs.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      l10n.noWatermark,
+                      style: const TextStyle(
+                          fontSize: 11, fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                ],
               ),
-          ],
-          if (_status != null) ...[
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+              const SizedBox(height: 18),
+              Text(l10n.format,
+                  style: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 8),
+              SegmentedButton<ExportFormat>(
+                segments: const [
+                  ButtonSegment(value: ExportFormat.pdf, label: Text('PDF')),
+                  ButtonSegment(value: ExportFormat.jpg, label: Text('JPG')),
+                  ButtonSegment(value: ExportFormat.png, label: Text('PNG')),
+                ],
+                selected: {_format},
+                showSelectedIcon: false,
+                onSelectionChanged: (s) => setState(() => _format = s.first),
+              ),
+              const SizedBox(height: 16),
+              Text(l10n.compression,
+                  style: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 8),
+              SegmentedButton<PdfCompressTier>(
+                segments: [
+                  ButtonSegment(
+                    value: PdfCompressTier.light,
+                    label: Text(l10n.tierLight,
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ),
+                  ButtonSegment(
+                    value: PdfCompressTier.balanced,
+                    label: Text(l10n.tierBalanced,
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ),
+                  ButtonSegment(
+                    value: PdfCompressTier.high,
+                    label: Text(l10n.tierHigh,
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ),
+                  ButtonSegment(
+                    value: PdfCompressTier.maximum,
+                    label: Text(l10n.tierMaximum,
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ),
+                ],
+                selected: {_tier},
+                showSelectedIcon: false,
+                onSelectionChanged: (s) => setState(() => _tier = s.first),
+              ),
+              if (_format == ExportFormat.pdf) ...[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    ActionChip(
+                      avatar: const Icon(Icons.compress_rounded, size: 16),
+                      label: Text(l10n.compressPdf),
+                      onPressed: _exporting
+                          ? null
+                          : () => _openDedicatedPdfTool(
+                              PdfQuickActionKind.compressPdf),
+                    ),
+                    ActionChip(
+                      avatar: const Icon(Icons.lock_outline_rounded, size: 16),
+                      label: Text(l10n.protectPdf),
+                      onPressed: _exporting
+                          ? null
+                          : () =>
+                              _openDedicatedPdfTool(PdfQuickActionKind.lockPdf),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 10),
-                Text(_status!, style: const TextStyle(fontSize: 13)),
+                const SizedBox(height: 6),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(l10n.passwordProtect,
+                      style: const TextStyle(fontSize: 14)),
+                  value: _enablePassword,
+                  onChanged: (v) => setState(() {
+                    _enablePassword = v;
+                    _passwordError = null;
+                  }),
+                ),
+                if (_enablePassword) ...[
+                  TextField(
+                    controller: _passwordCtrl,
+                    obscureText: _obscure,
+                    onChanged: (_) {
+                      if (_passwordError != null) {
+                        setState(() => _passwordError = null);
+                      }
+                    },
+                    decoration: InputDecoration(
+                      hintText: l10n.passwordHint,
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          _obscure
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
+                        onPressed: () => setState(() => _obscure = !_obscure),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _confirmCtrl,
+                    obscureText: _obscureConfirm,
+                    onChanged: (_) {
+                      if (_passwordError != null) {
+                        setState(() => _passwordError = null);
+                      }
+                    },
+                    decoration: InputDecoration(
+                      hintText: l10n.confirmPassword,
+                      errorText: _passwordError,
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          _obscureConfirm
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
+                        onPressed: () =>
+                            setState(() => _obscureConfirm = !_obscureConfirm),
+                      ),
+                    ),
+                  ),
+                ],
               ],
-            ),
-          ],
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _exporting ? null : () => _export(shareAfter: true),
-                  icon: const Icon(Icons.share_outlined, size: 18),
-                  label: Text(l10n.share),
+              if (_status != null) ...[
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(_status!, style: const TextStyle(fontSize: 13)),
+                  ],
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: _exporting ? null : () => _export(shareAfter: false),
-                  icon: const Icon(Icons.save_alt_outlined, size: 18),
-                  label: Text(l10n.save),
-                ),
+              ],
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed:
+                          _exporting ? null : () => _export(shareAfter: true),
+                      icon: const Icon(Icons.share_outlined, size: 18),
+                      label: Text(l10n.share),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed:
+                          _exporting ? null : () => _export(shareAfter: false),
+                      icon: const Icon(Icons.save_alt_outlined, size: 18),
+                      label: Text(l10n.save),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
-        ],
-      ),
         ),
       ),
     );

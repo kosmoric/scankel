@@ -2,7 +2,7 @@
 ; Built by Kosmoric — Free, Open-Source & Offline
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.9"
+  #define MyAppVersion "1.1.0"
 #endif
 
 #define MyAppName "Scankel"

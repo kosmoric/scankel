@@ -12,13 +12,13 @@ import '../../core/pdf/pdf_generator.dart';
 import '../../core/state/app_controller.dart';
 import '../../ui/widgets/glass_surface.dart';
 import '../../ui/widgets/tool_icon.dart';
+import '../capture/camera_scan_screen.dart';
 import '../capture/capture_review_screen.dart';
 import '../capture/id_card_flow_screen.dart';
 import '../document/document_detail_screen.dart';
 import '../editor/annotate_screen.dart';
 import '../editor/signature_pad_screen.dart';
 import '../pdf_tools/pdf_tools_screen.dart';
-import '../tools/book_split_screen.dart';
 import '../tools/convert_export_screen.dart';
 import '../tools/count_objects_screen.dart';
 import '../tools/id_photo_maker_screen.dart';
@@ -329,18 +329,46 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
     );
   }
 
+  Future<void> _openBookScan() async {
+    final ctrl = context.read<AppController>();
+    final reviewed = await Navigator.of(context).push<CaptureReviewResult>(
+      SmoothFadeSlideRoute<CaptureReviewResult>(
+        builder: (_) => CameraScanScreen(
+          initialAutoCapture: ctrl.settings.autoCaptureEnabled,
+          initialMode: CameraScanMode.book,
+          openReviewDirectly: true,
+        ),
+      ),
+    );
+    if (reviewed == null || !mounted) return;
+    final doc = await ctrl.createDocumentFromImages(
+      images: reviewed.originalPages,
+      quads: reviewed.quads,
+      filters: reviewed.filters,
+      autoDetectEdges: false,
+    );
+    if (!mounted) return;
+    Navigator.of(context).push(
+      SmoothFadeSlideRoute(
+        builder: (_) => DocumentDetailScreen(documentId: doc.id),
+      ),
+    );
+  }
+
   Future<void> _openPdfQuickAction(
     PdfQuickActionKind kind,
     String title,
   ) async {
+    final needsRenderedPages = kind == PdfQuickActionKind.extractPages;
     final src = await ToolSourcePicker.pickMultiPageSource(
       context,
       title: title,
-      renderPdfImages: kind != PdfQuickActionKind.lockPdf,
-      pdfDpi: kind == PdfQuickActionKind.extractPages ? 120 : 160,
+      renderPdfImages: needsRenderedPages,
+      pdfDpi: 120,
     );
     if (src == null || !mounted) return;
-    if (kind != PdfQuickActionKind.lockPdf && src.isEmpty) return;
+    if (needsRenderedPages && src.isEmpty) return;
+    if (!needsRenderedPages && src.pdfFile == null && src.isEmpty) return;
     Navigator.of(context).push(
       SmoothFadeSlideRoute(
         builder: (_) => PdfQuickActionScreen(kind: kind, source: src),
@@ -434,22 +462,8 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
           ),
           _ToolItem(
             kind: ToolIconKind.bookMode,
-            label: l10n.bookMode,
-            onTap: () async {
-              final img = await ToolSourcePicker.pickSingleImage(
-                context,
-                title: l10n.bookMode,
-              );
-              if (img == null || !mounted) return;
-              Navigator.of(context).push(
-                SmoothFadeSlideRoute(
-                  builder: (_) => BookSplitScreen(
-                    imageBytes: img.bytes,
-                    title: img.title,
-                  ),
-                ),
-              );
-            },
+            label: l10n.bookScan,
+            onTap: _openBookScan,
           ),
           _ToolItem(
             kind: ToolIconKind.slidesMode,
@@ -651,14 +665,12 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
             label: l10n.reorderPages,
             onTap: _openReorderPages,
           ),
-          _ToolItem(
-            kind: ToolIconKind.lockPdf,
-            label: l10n.lockPdf,
-            onTap: () => _openPdfQuickAction(
-              PdfQuickActionKind.lockPdf,
-              l10n.lockPdf,
-            ),
-          ),
+        ],
+      ),
+      _ToolSection(
+        tabLabel: l10n.tabUtilities,
+        title: l10n.catUtilities,
+        items: [
           _ToolItem(
             kind: ToolIconKind.compressPdf,
             label: l10n.compressPdf,
@@ -667,12 +679,14 @@ class _ToolsHubScreenState extends State<ToolsHubScreen> {
               l10n.compressPdf,
             ),
           ),
-        ],
-      ),
-      _ToolSection(
-        tabLabel: l10n.tabUtilities,
-        title: l10n.catUtilities,
-        items: [
+          _ToolItem(
+            kind: ToolIconKind.lockPdf,
+            label: l10n.protectPdf,
+            onTap: () => _openPdfQuickAction(
+              PdfQuickActionKind.lockPdf,
+              l10n.protectPdf,
+            ),
+          ),
           _ToolItem(
             kind: ToolIconKind.countCam,
             label: l10n.countCam,

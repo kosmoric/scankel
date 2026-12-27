@@ -1,7 +1,10 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as crypto;
+import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
 
 /// Pure-Dart ISO 32000-1 Standard Security Handler (V=2, R=3, 128-bit RC4).
 ///
@@ -10,6 +13,121 @@ import 'package:crypto/crypto.dart' as crypto;
 /// Edge, SumatraPDF, and Evince.
 class PdfEncryptor {
   PdfEncryptor._();
+
+  static const MethodChannel _nativePdfChannel =
+      MethodChannel('scankel/native_pdf');
+
+  /// Returns true when [pdfBytes] contains a standard PDF `/Encrypt` trailer/dictionary.
+  static bool hasEncryptDictionary(Uint8List pdfBytes) {
+    final text = latin1.decode(pdfBytes, allowInvalid: true);
+    return text.startsWith('%PDF-') &&
+        text.contains('/Encrypt') &&
+        text.contains('/Filter') &&
+        text.contains('/Standard');
+  }
+
+  /// Protects an on-disk PDF file with [userPassword] completely offline.
+  ///
+  /// - **Android:** Uses Apache-2.0 `pdfbox-android` (`NativePdfTools.kt`) with
+  ///   AES-256 (AES-128 fallback), preserving all vector text & PDF 1.5–1.7
+  ///   compressed object streams without rasterizing or OOMing.
+  /// - **Desktop / fallback:** Uses pure-Dart ISO 32000-1 RC4-128 [encrypt].
+  static Future<({File outputFile, String algorithm})> protectPdfFile({
+    required File inputFile,
+    required Directory outputDir,
+    required String userPassword,
+    String? ownerPassword,
+  }) async {
+    await outputDir.create(recursive: true);
+    final outPath = p.join(
+      outputDir.path,
+      'protected_${DateTime.now().millisecondsSinceEpoch}.pdf',
+    );
+    final outFile = File(outPath);
+
+    if (Platform.isAndroid) {
+      try {
+        final res = await _nativePdfChannel.invokeMapMethod<Object?, Object?>(
+          'protectPdfFile',
+          {
+            'inputPath': inputFile.path,
+            'outputPath': outPath,
+            'userPassword': userPassword,
+            if (ownerPassword != null && ownerPassword.isNotEmpty)
+              'ownerPassword': ownerPassword,
+          },
+        );
+        if (res != null && await outFile.exists() && await outFile.length() > 0) {
+          return (
+            outputFile: outFile,
+            algorithm: (res['algorithm'] as String?) ?? 'AES-256',
+          );
+        }
+      } catch (_) {
+        // Fall through cleanly to pure-Dart ISO RC4-128 implementation.
+      }
+    }
+
+    final raw = await inputFile.readAsBytes();
+    final encrypted = encrypt(
+      raw,
+      userPassword: userPassword,
+      ownerPassword: ownerPassword,
+    );
+    await outFile.writeAsBytes(encrypted, flush: true);
+    return (outputFile: outFile, algorithm: 'RC4-128');
+  }
+
+  /// Protects in-memory [pdfBytes] using native Android AES-256 (`pdfbox-android`)
+  /// when available, or pure-Dart ISO 32000-1 RC4-128 [encrypt] on Desktop/tests.
+  static Future<({Uint8List bytes, String algorithm})> protectPdfBytes({
+    required Uint8List pdfBytes,
+    required String userPassword,
+    String? ownerPassword,
+    Directory? scratchDir,
+  }) async {
+    if (userPassword.isEmpty) {
+      return (bytes: pdfBytes, algorithm: 'none');
+    }
+    if (Platform.isAndroid && scratchDir != null) {
+      File? tmpIn;
+      File? tmpOut;
+      try {
+        await scratchDir.create(recursive: true);
+        final stamp = DateTime.now().millisecondsSinceEpoch;
+        tmpIn = File(p.join(scratchDir.path, 'protect_in_$stamp.pdf'));
+        await tmpIn.writeAsBytes(pdfBytes, flush: true);
+        final res = await protectPdfFile(
+          inputFile: tmpIn,
+          outputDir: scratchDir,
+          userPassword: userPassword,
+          ownerPassword: ownerPassword,
+        );
+        tmpOut = res.outputFile;
+        final outBytes = await tmpOut.readAsBytes();
+        return (bytes: outBytes, algorithm: res.algorithm);
+      } catch (_) {
+        // Fall through to pure-Dart RC4-128 below.
+      } finally {
+        if (tmpIn != null && await tmpIn.exists()) {
+          try {
+            await tmpIn.delete();
+          } catch (_) {}
+        }
+        if (tmpOut != null && await tmpOut.exists()) {
+          try {
+            await tmpOut.delete();
+          } catch (_) {}
+        }
+      }
+    }
+    final enc = encrypt(
+      pdfBytes,
+      userPassword: userPassword,
+      ownerPassword: ownerPassword,
+    );
+    return (bytes: enc, algorithm: 'RC4-128');
+  }
 
   /// Standard 32-byte PDF padding string (ISO 32000-1 Table 32).
   static const List<int> _padding = [

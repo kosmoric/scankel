@@ -26,6 +26,18 @@ android {
         noCompress += listOf("tflite", "onnx")
     }
 
+    packaging {
+        resources {
+            excludes += listOf(
+                "META-INF/DEPENDENCIES",
+                "META-INF/LICENSE",
+                "META-INF/LICENSE.txt",
+                "META-INF/NOTICE",
+                "META-INF/NOTICE.txt",
+            )
+        }
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.
@@ -58,6 +70,10 @@ dependencies {
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
     implementation("com.google.ai.edge.litert:litert:1.4.0")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    // Apache-2.0 offline Tesseract 5 OCR engine (16 KB Android 15 page-aligned)
+    implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
+    // Apache-2.0 offline PDFBox-Android for standards-compliant AES-256 PDF encryption
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
 }
 
 flutter {

@@ -1,13 +1,20 @@
-import 'dart:io';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../core/l10n/app_localizations.dart';
+import '../../core/ocr/ocr_pack_manager.dart';
 import '../../core/ocr/ocr_service.dart';
+import '../../core/pdf/pdf_generator.dart';
 import '../../core/state/app_controller.dart';
+import '../../ui/widgets/glass_surface.dart';
+import '../tools/source_picker.dart';
 
-/// Displays and runs 100% offline OCR text extraction for a scanned page.
+/// 100% offline OCR text extractor & editor supporting **English (`eng`)**,
+/// **Arabic (`ara`)**, and **Kurdish Sorani (`ckb`)** via on-demand persistent
+/// `tessdata_fast` packs (outside `cache/`), single-page & all-pages extraction,
+/// automatic RTL direction detection, Copy All, Edit, Share, and Export `.txt`.
 class OcrViewerScreen extends StatefulWidget {
   final String documentId;
   final String pageId;
@@ -25,35 +32,197 @@ class OcrViewerScreen extends StatefulWidget {
 }
 
 class _OcrViewerScreenState extends State<OcrViewerScreen> {
-  late TextEditingController _textController;
+  static const List<(String code, String label)> _languages = [
+    ('eng', 'EN'),
+    ('ara', 'AR'),
+    ('ckb', 'CKB'),
+    ('eng+ara', 'EN+AR'),
+    ('eng+ckb', 'EN+CKB'),
+  ];
+
+  late final TextEditingController _textController;
+  final FocusNode _editorFocus = FocusNode();
+
   String _langHint = 'eng';
+  bool _userPickedLang = false;
+  bool _didInitialPackCheck = false;
+  bool _allPagesMode = false;
+  bool _editing = false;
   bool _running = false;
+  int _progressCurrent = 0;
+  int _progressTotal = 0;
   String? _error;
+
+  Map<String, int> _installedPackSizes = {};
+  List<OcrLanguagePack> _missingPacks = [];
+  String? _downloadingPackId;
+  double _downloadProgress = 0.0;
+  int _downloadReceived = 0;
+  int _downloadTotal = 0;
 
   @override
   void initState() {
     super.initState();
     _textController = TextEditingController(text: widget.initialText);
-    if (widget.initialText.trim().isEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _runOcr());
+    _textController.addListener(() {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final localeCode = Localizations.maybeLocaleOf(context)?.languageCode ??
+        AppLocalizations.of(context).locale.languageCode;
+    final defaultHint = switch (localeCode) {
+      'ckb' => 'ckb',
+      'ar' => 'ara',
+      _ => 'eng',
+    };
+    if (!_userPickedLang && (!_didInitialPackCheck || _langHint != defaultHint)) {
+      _langHint = defaultHint;
+      final autoRun =
+          !_didInitialPackCheck && widget.initialText.trim().isEmpty;
+      _didInitialPackCheck = true;
+      _refreshPackState(autoRunIfEmpty: autoRun);
+    }
+  }
+
+  @override
+  void dispose() {
+    _textController.dispose();
+    _editorFocus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _refreshPackState({bool autoRunIfEmpty = false}) async {
+    final tessDir = context.read<AppController>().paths.tessdataDir;
+    final installed = await OcrPackManager.installedPackSizes(tessDir);
+    final missing = await OcrPackManager.missingPacks(tessDir, _langHint);
+    if (!mounted) return;
+    setState(() {
+      _installedPackSizes = installed;
+      _missingPacks = missing;
+    });
+    if (autoRunIfEmpty && !_needsPackDownloadForCurrentHint()) {
+      await _runOcr();
+    }
+  }
+
+  /// On Android, English-only (`eng`) works with zero download via ML Kit Latin,
+  /// whereas Arabic / Kurdish Sorani (`ara`, `ckb`, `eng+ara`, `eng+ckb`) use
+  /// downloaded `tessdata_fast` packs.
+  bool _needsPackDownloadForCurrentHint() {
+    if (_missingPacks.isEmpty) return false;
+    if (_langHint == 'eng') return false;
+    return true;
+  }
+
+  String _packDisplayName(OcrLanguagePack pack, AppLocalizations l10n) =>
+      switch (pack.id) {
+        'ckb' => l10n.packKurdish,
+        'ara' => l10n.packArabic,
+        _ => l10n.packEnglish,
+      };
+
+  Future<void> _downloadMissingPacksForCurrentHint() async {
+    final packs = List<OcrLanguagePack>.from(_missingPacks);
+    if (packs.isEmpty) return;
+    final tessDir = context.read<AppController>().paths.tessdataDir;
+    setState(() {
+      _error = null;
+    });
+    try {
+      for (final pack in packs) {
+        if (!mounted) return;
+        setState(() {
+          _downloadingPackId = pack.id;
+          _downloadProgress = 0.0;
+          _downloadReceived = 0;
+          _downloadTotal = pack.approxBytes;
+        });
+        await OcrPackManager.downloadPack(
+          tessdataDir: tessDir,
+          pack: pack,
+          onProgress: (received, total) {
+            if (!mounted) return;
+            setState(() {
+              _downloadReceived = received;
+              _downloadTotal = total;
+              _downloadProgress =
+                  total > 0 ? (received / total).clamp(0.0, 1.0) : 0.0;
+            });
+          },
+        );
+      }
+      if (!mounted) return;
+      setState(() {
+        _downloadingPackId = null;
+        _downloadProgress = 0.0;
+      });
+      await _refreshPackState();
+      if (mounted && !_needsPackDownloadForCurrentHint()) {
+        await _runOcr();
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _downloadingPackId = null;
+        _downloadProgress = 0.0;
+        _error = 'Download failed: $e';
+      });
     }
   }
 
   Future<void> _runOcr() async {
+    if (_running) return;
     setState(() {
       _running = true;
       _error = null;
+      _progressCurrent = 0;
+      _progressTotal = 0;
     });
     try {
       final ctrl = context.read<AppController>();
-      final extracted = await ctrl.runOcrOnPage(
-        docId: widget.documentId,
-        pageId: widget.pageId,
-        languageHint: _langHint,
-      );
+      final doc = ctrl.getDocument(widget.documentId);
+      if (_allPagesMode && doc != null && doc.pages.length > 1) {
+        final perPage = await ctrl.runOcrOnDocument(
+          docId: widget.documentId,
+          languageHint: _langHint,
+          onProgress: (curr, total) {
+            if (!mounted) return;
+            setState(() {
+              _progressCurrent = curr;
+              _progressTotal = total;
+            });
+          },
+        );
+        if (!mounted) return;
+        final combined = StringBuffer();
+        for (int i = 0; i < perPage.length; i++) {
+          if (i > 0) combined.writeln('\n');
+          combined.writeln('--- Page ${i + 1} ---');
+          combined.write(perPage[i].trim());
+        }
+        setState(() {
+          _textController.text = combined.toString().trim();
+        });
+      } else {
+        final extracted = await ctrl.runOcrOnPage(
+          docId: widget.documentId,
+          pageId: widget.pageId,
+          languageHint: _langHint,
+        );
+        if (!mounted) return;
+        setState(() {
+          _textController.text = extracted;
+        });
+      }
+    } on OcrPackMissingException catch (e) {
       if (!mounted) return;
       setState(() {
-        _textController.text = extracted;
+        _missingPacks = e.missingPacks;
+        _error = null;
       });
     } on OcrUnavailableException catch (e) {
       if (!mounted) return;
@@ -62,7 +231,13 @@ class _OcrViewerScreenState extends State<OcrViewerScreen> {
       if (!mounted) return;
       setState(() => _error = 'OCR failed: $e');
     } finally {
-      if (mounted) setState(() => _running = false);
+      if (mounted) {
+        setState(() {
+          _running = false;
+          _progressCurrent = 0;
+          _progressTotal = 0;
+        });
+      }
     }
   }
 
@@ -86,150 +261,630 @@ class _OcrViewerScreenState extends State<OcrViewerScreen> {
       rerender: false,
     );
     if (!mounted) return;
+    setState(() => _editing = false);
+    _editorFocus.unfocus();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(l10n.ocrSavedLocally)),
     );
   }
 
-  @override
-  void dispose() {
-    _textController.dispose();
-    super.dispose();
+  Future<void> _exportTxt() async {
+    final text = _textController.text.trim();
+    if (text.isEmpty) return;
+    final ctrl = context.read<AppController>();
+    final doc = ctrl.getDocument(widget.documentId);
+    final base = doc?.title ?? 'Scankel_OCR';
+    final bytes = Uint8List.fromList(utf8.encode(text));
+    final ok = await ToolSourcePicker.saveOrShareBytes(
+      context: context,
+      bytes: bytes,
+      fileName: base,
+      ext: 'txt',
+      mimeType: 'text/plain',
+      share: false,
+      shareText: base,
+    );
+    if (ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Saved .txt (${PdfGenerator.formatBytes(bytes.length)})'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _openPackManagerSheet() async {
+    final l10n = AppLocalizations.of(context);
+    final tessDir = context.read<AppController>().paths.tessdataDir;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final cs = Theme.of(ctx).colorScheme;
+
+            Future<void> downloadSingle(OcrLanguagePack pack) async {
+              setSheetState(() {
+                _downloadingPackId = pack.id;
+                _downloadProgress = 0.0;
+                _downloadReceived = 0;
+                _downloadTotal = pack.approxBytes;
+              });
+              if (mounted) setState(() {});
+              try {
+                await OcrPackManager.downloadPack(
+                  tessdataDir: tessDir,
+                  pack: pack,
+                  onProgress: (rec, tot) {
+                    if (!ctx.mounted) return;
+                    setSheetState(() {
+                      _downloadReceived = rec;
+                      _downloadTotal = tot;
+                      _downloadProgress =
+                          tot > 0 ? (rec / tot).clamp(0.0, 1.0) : 0.0;
+                    });
+                  },
+                );
+                await _refreshPackState();
+              } catch (e) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Download failed: $e')),
+                  );
+                }
+              } finally {
+                _downloadingPackId = null;
+                _downloadProgress = 0.0;
+                if (ctx.mounted) setSheetState(() {});
+                if (mounted) setState(() {});
+              }
+            }
+
+            Future<void> confirmAndDelete(OcrLanguagePack pack) async {
+              final name = _packDisplayName(pack, l10n);
+              final bytes = _installedPackSizes[pack.id] ?? pack.approxBytes;
+              final sizeStr = PdfGenerator.formatBytes(bytes);
+              final confirmed = await showDialog<bool>(
+                context: ctx,
+                builder: (dlgCtx) => AlertDialog(
+                  title: Text(l10n.delete),
+                  content: Text(l10n.deletePackConfirm(name, sizeStr)),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(dlgCtx).pop(false),
+                      child: Text(l10n.cancel),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.of(dlgCtx).pop(true),
+                      child: Text(l10n.delete),
+                    ),
+                  ],
+                ),
+              );
+              if (confirmed != true) return;
+              await OcrPackManager.deletePack(tessDir, pack);
+              await _refreshPackState();
+              if (ctx.mounted) setSheetState(() {});
+            }
+
+            return KosmoricGlass(
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(24)),
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.translate_rounded, size: 20),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              l10n.manageOcrPacks,
+                              style: const TextStyle(
+                                fontSize: 16.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.close),
+                            onPressed: () => Navigator.of(ctx).pop(),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        l10n.ocrOfflineReadyNote,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: cs.onSurface.withAlpha(165),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      for (final pack in OcrPackManager.allPacks) ...[
+                        Builder(
+                          builder: (_) {
+                            final installedBytes = _installedPackSizes[pack.id];
+                            final isInstalled = installedBytes != null;
+                            final isDownloading = _downloadingPackId == pack.id;
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
+                              ),
+                              decoration: BoxDecoration(
+                                color: cs.surfaceContainerLow,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: isInstalled
+                                      ? cs.primary.withAlpha(140)
+                                      : cs.outline,
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              _packDisplayName(pack, l10n),
+                                              style: const TextStyle(
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              isInstalled
+                                                  ? '${l10n.downloaded} · ${PdfGenerator.formatBytes(installedBytes)}'
+                                                  : '${l10n.notDownloaded} · ~${pack.approxSizeLabel}',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color:
+                                                    cs.onSurface.withAlpha(160),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      if (isDownloading)
+                                        Text(
+                                          '${(_downloadProgress * 100).round()}%',
+                                          style: const TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        )
+                                      else if (isInstalled)
+                                        IconButton(
+                                          tooltip: l10n.delete,
+                                          icon: const Icon(
+                                            Icons.delete_outline,
+                                            size: 20,
+                                          ),
+                                          onPressed: _downloadingPackId != null
+                                              ? null
+                                              : () => confirmAndDelete(pack),
+                                        )
+                                      else
+                                        FilledButton.icon(
+                                          onPressed: _downloadingPackId != null
+                                              ? null
+                                              : () => downloadSingle(pack),
+                                          icon: const Icon(
+                                            Icons.download_outlined,
+                                            size: 16,
+                                          ),
+                                          label: Text(l10n.downloadPack),
+                                        ),
+                                    ],
+                                  ),
+                                  if (isDownloading) ...[
+                                    const SizedBox(height: 8),
+                                    LinearProgressIndicator(
+                                      value: _downloadProgress > 0
+                                          ? _downloadProgress
+                                          : null,
+                                      minHeight: 4,
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final cs = Theme.of(context).colorScheme;
+    final ctrl = context.watch<AppController>();
+    final doc = ctrl.getDocument(widget.documentId);
+    final pageCount = doc?.pages.length ?? 1;
+
+    final hasText = _textController.text.trim().isNotEmpty;
+    final isRtlEditor = hasText
+        ? OcrService.isRtlText(_textController.text)
+        : OcrService.isRtlLanguageHint(_langHint);
+
+    final needsDownload = _needsPackDownloadForCurrentHint();
+    final missingTotalBytes =
+        _missingPacks.fold<int>(0, (s, p) => s + p.approxBytes);
+    final missingSizeStr = missingTotalBytes > 0
+        ? '~${(missingTotalBytes / (1024 * 1024)).toStringAsFixed(1)} MB'
+        : '~9.3 MB';
 
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.ocr),
         actions: [
           IconButton(
-            tooltip: l10n.copyText,
-            onPressed: _textController.text.trim().isEmpty ? null : _copyAll,
-            icon: const Icon(Icons.copy_outlined),
+            key: const ValueKey<String>('ocr_manage_packs_btn'),
+            tooltip: l10n.manageOcrPacks,
+            onPressed: _openPackManagerSheet,
+            icon: const Icon(Icons.translate_rounded),
           ),
           IconButton(
-            tooltip: l10n.share,
-            onPressed: _textController.text.trim().isEmpty
-                ? null
-                : () => SharePlus.instance.share(
-                      ShareParams(text: _textController.text.trim()),
-                    ),
-            icon: const Icon(Icons.share_outlined),
-          ),
-          IconButton(
-            tooltip: l10n.save,
-            onPressed: _saveEdits,
-            icon: const Icon(Icons.check),
+            tooltip: _editing ? l10n.save : l10n.edit,
+            onPressed: _editing
+                ? _saveEdits
+                : () {
+                    setState(() => _editing = true);
+                    _editorFocus.requestFocus();
+                  },
+            icon: Icon(_editing ? Icons.check_rounded : Icons.edit_outlined),
           ),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (Platform.isAndroid || Platform.isIOS) ...[
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: cs.outline),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.info_outline, size: 18, color: cs.primary),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        l10n.ocrAndroidNote,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: cs.onSurface.withAlpha(200),
+      body: Column(
+        children: [
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Language selector strip: EN | AR | CKB | EN+AR | EN+CKB
+                  SizedBox(
+                    height: 38,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _languages.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 8),
+                      itemBuilder: (_, idx) {
+                        final (code, label) = _languages[idx];
+                        final selected = _langHint == code;
+                        return ChoiceChip(
+                          key: ValueKey<String>('ocr_lang_$code'),
+                          label: Text(label),
+                          selected: selected,
+                          showCheckmark: false,
+                          onSelected: _running || _downloadingPackId != null
+                              ? null
+                              : (_) {
+                                  setState(() {
+                                    _userPickedLang = true;
+                                    _langHint = code;
+                                    _error = null;
+                                  });
+                                  _refreshPackState();
+                                },
+                        );
+                      },
+                    ),
+                  ),
+
+                  // Multi-page scope toggle (This Page vs All Pages) + Run OCR button
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      if (pageCount > 1) ...[
+                        Expanded(
+                          child: SegmentedButton<bool>(
+                            segments: [
+                              ButtonSegment(
+                                value: false,
+                                label: Text(
+                                  l10n.thisPage,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              ButtonSegment(
+                                value: true,
+                                label: Text(
+                                  l10n.allPagesCount(pageCount),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                            selected: {_allPagesMode},
+                            showSelectedIcon: false,
+                            onSelectionChanged: _running
+                                ? null
+                                : (s) => setState(() => _allPagesMode = s.first),
+                          ),
                         ),
+                        const SizedBox(width: 10),
+                      ],
+                      if (pageCount <= 1)
+                        Expanded(
+                          child: FilledButton.icon(
+                            key: const ValueKey<String>('ocr_extract_btn'),
+                            onPressed: (_running || _downloadingPackId != null)
+                                ? null
+                                : (needsDownload
+                                    ? _downloadMissingPacksForCurrentHint
+                                    : _runOcr),
+                            icon: _running
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2),
+                                  )
+                                : Icon(
+                                    needsDownload
+                                        ? Icons.download_outlined
+                                        : Icons.document_scanner_outlined,
+                                    size: 18,
+                                  ),
+                            label: Text(
+                              needsDownload
+                                  ? l10n.downloadOcrPackBtn(missingSizeStr)
+                                  : l10n.extractText,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                      else
+                        FilledButton.icon(
+                          key: const ValueKey<String>('ocr_extract_btn'),
+                          onPressed: (_running || _downloadingPackId != null)
+                              ? null
+                              : (needsDownload
+                                  ? _downloadMissingPacksForCurrentHint
+                                  : _runOcr),
+                          icon: _running
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child:
+                                      CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : Icon(
+                                  needsDownload
+                                      ? Icons.download_outlined
+                                      : Icons.document_scanner_outlined,
+                                  size: 18,
+                                ),
+                          label: Text(l10n.extractText),
+                        ),
+                    ],
+                  ),
+
+                  // Crisp one-tap Kurdish / Arabic offline OCR pack download pill
+                  if (needsDownload || _downloadingPackId != null) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      key: const ValueKey<String>('ocr_download_pack_banner'),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: cs.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: cs.outline),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(Icons.offline_pin_outlined,
+                                  size: 18, color: cs.primary),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _downloadingPackId != null
+                                      ? '${l10n.downloading} ${PdfGenerator.formatBytes(_downloadReceived)} / ${PdfGenerator.formatBytes(_downloadTotal)}'
+                                      : l10n.ocrPackMissingHint,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: cs.onSurface.withAlpha(205),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          if (_downloadingPackId != null)
+                            LinearProgressIndicator(
+                              value: _downloadProgress > 0
+                                  ? _downloadProgress
+                                  : null,
+                              minHeight: 5,
+                              borderRadius: BorderRadius.circular(4),
+                            )
+                          else
+                            Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: FilledButton.icon(
+                                key: const ValueKey<String>(
+                                    'ocr_one_tap_download_pill'),
+                                onPressed: _downloadMissingPacksForCurrentHint,
+                                icon: const Icon(Icons.download_rounded,
+                                    size: 17),
+                                label: Text(
+                                  l10n.downloadOcrPackBtn(missingSizeStr),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                   ],
-                ),
-              ),
-              const SizedBox(height: 10),
-              FilledButton.icon(
-                onPressed: _running ? null : _runOcr,
-                icon: _running
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.document_scanner_outlined, size: 18),
-                label: Text('${l10n.extractText} (EN / Latin)'),
-              ),
-            ] else
-              Row(
-                children: [
-                  Expanded(
-                    child: SegmentedButton<String>(
-                      segments: const [
-                        ButtonSegment(value: 'eng', label: Text('EN')),
-                        ButtonSegment(value: 'ara', label: Text('AR')),
-                        ButtonSegment(value: 'ckb', label: Text('CKB')),
-                        ButtonSegment(value: 'eng+ara', label: Text('EN+AR')),
-                      ],
-                      selected: {_langHint},
-                      showSelectedIcon: false,
-                      onSelectionChanged: (s) =>
-                          setState(() => _langHint = s.first),
+
+                  // Multi-page OCR extraction progress bar
+                  if (_running && _progressTotal > 1) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      l10n.extractingPageOf(_progressCurrent, _progressTotal),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: cs.onSurface.withAlpha(185),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  FilledButton.icon(
-                    onPressed: _running ? null : _runOcr,
-                    icon: _running
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.document_scanner_outlined, size: 18),
-                    label: Text(l10n.extractText),
+                    const SizedBox(height: 5),
+                    LinearProgressIndicator(
+                      value: _progressCurrent / _progressTotal,
+                      minHeight: 4,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ],
+
+                  if (_error != null) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: cs.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: cs.error.withAlpha(140)),
+                      ),
+                      child: Text(
+                        _error!,
+                        style: TextStyle(fontSize: 13, color: cs.error),
+                      ),
+                    ),
+                  ],
+
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: Directionality(
+                      textDirection:
+                          isRtlEditor ? TextDirection.rtl : TextDirection.ltr,
+                      child: TextField(
+                        key: const ValueKey<String>('ocr_text_editor'),
+                        controller: _textController,
+                        focusNode: _editorFocus,
+                        readOnly: !_editing && hasText,
+                        onTap: () {
+                          if (!_editing) {
+                            setState(() => _editing = true);
+                          }
+                        },
+                        maxLines: null,
+                        expands: true,
+                        textAlign:
+                            isRtlEditor ? TextAlign.right : TextAlign.left,
+                        textAlignVertical: TextAlignVertical.top,
+                        decoration: InputDecoration(
+                          hintText: l10n.noOcrText,
+                          alignLabelWithHint: true,
+                        ),
+                        style: const TextStyle(fontSize: 14.5, height: 1.55),
+                      ),
+                    ),
                   ),
                 ],
               ),
-            if (_error != null) ...[
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: cs.error.withAlpha(140)),
-                ),
-                child: Text(
-                  _error!,
-                  style: TextStyle(fontSize: 13, color: cs.error),
-                ),
-              ),
-            ],
-            const SizedBox(height: 12),
-            Expanded(
-              child: TextField(
-                controller: _textController,
-                maxLines: null,
-                expands: true,
-                textAlignVertical: TextAlignVertical.top,
-                decoration: InputDecoration(
-                  hintText: l10n.noOcrText,
-                  alignLabelWithHint: true,
-                ),
-                style: const TextStyle(fontSize: 14.5, height: 1.5),
+            ),
+          ),
+
+          // Monochrome bottom action bar: Copy All · Edit/Save · Share · Export .txt
+          Container(
+            decoration: BoxDecoration(
+              color: cs.surface,
+              border: Border(top: BorderSide(color: cs.outline)),
+            ),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+            child: SafeArea(
+              top: false,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 10),
+                      ),
+                      onPressed: hasText ? _copyAll : null,
+                      icon: const Icon(Icons.copy_outlined, size: 17),
+                      label: Text(
+                        l10n.copyText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 10),
+                      ),
+                      onPressed: hasText
+                          ? () => SharePlus.instance.share(
+                                ShareParams(text: _textController.text.trim()),
+                              )
+                          : null,
+                      icon: const Icon(Icons.share_outlined, size: 17),
+                      label: Text(
+                        l10n.share,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton.icon(
+                      key: const ValueKey<String>('ocr_export_txt_btn'),
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 10),
+                      ),
+                      onPressed: hasText ? _exportTxt : null,
+                      icon: const Icon(Icons.description_outlined, size: 17),
+                      label: Text(
+                        l10n.exportTxt,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

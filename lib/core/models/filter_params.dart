@@ -100,6 +100,43 @@ class FilterParams {
       Object.hash(filter, brightness, contrast, sharpness, quarterTurns);
 }
 
+/// 4 graduated offline PDF compression tiers matching Kosmoric's compression UX.
+enum PdfCompressTier {
+  /// High resolution & quality (180 DPI, q=86) — barely noticeable compression.
+  light(dpi: 180.0, maxLongEdge: 2105, jpegQuality: 86),
+
+  /// Recommended everyday balance (150 DPI, q=74).
+  balanced(dpi: 150.0, maxLongEdge: 1754, jpegQuality: 74),
+
+  /// Small file ideal for email/messaging (120 DPI, q=60).
+  high(dpi: 120.0, maxLongEdge: 1403, jpegQuality: 60),
+
+  /// Maximum space reduction (96 DPI, q=45).
+  maximum(dpi: 96.0, maxLongEdge: 1122, jpegQuality: 45);
+
+  /// Target rasterization DPI when compressing existing PDF files.
+  final double dpi;
+
+  /// Max long edge in pixels (equivalent to A4 height at [dpi]).
+  final int maxLongEdge;
+
+  /// JPEG encoding quality (1-100).
+  final int jpegQuality;
+
+  const PdfCompressTier({
+    required this.dpi,
+    required this.maxLongEdge,
+    required this.jpegQuality,
+  });
+
+  static PdfCompressTier fromId(String? value) {
+    return PdfCompressTier.values.firstWhere(
+      (e) => e.name == value,
+      orElse: () => PdfCompressTier.balanced,
+    );
+  }
+}
+
 /// PDF compression profiles controlling output image resolution and JPEG quality.
 enum PdfCompression {
   original(maxLongEdge: 0, jpegQuality: 95),
@@ -116,6 +153,12 @@ enum PdfCompression {
     required this.maxLongEdge,
     required this.jpegQuality,
   });
+
+  PdfCompressTier get asTier => switch (this) {
+        PdfCompression.original => PdfCompressTier.light,
+        PdfCompression.medium => PdfCompressTier.balanced,
+        PdfCompression.small => PdfCompressTier.high,
+      };
 
   static PdfCompression fromId(String? value) {
     return PdfCompression.values.firstWhere(

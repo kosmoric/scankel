@@ -7,8 +7,28 @@ import 'package:flutter/painting.dart' as painting;
 import 'package:image/image.dart' as img;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+import '../models/document_model.dart';
 import '../models/filter_params.dart';
 import 'image_filters.dart';
+import 'native_fast_image.dart';
+import 'perspective_transformer.dart';
+
+/// Deterministic horizontal pixel bounds computed when splitting a 2-page book spread.
+class BookSplitBounds {
+  final int leftStart;
+  final int leftWidth;
+  final int rightStart;
+  final int rightWidth;
+  final int gutterPixels;
+
+  const BookSplitBounds({
+    required this.leftStart,
+    required this.leftWidth,
+    required this.rightStart,
+    required this.rightWidth,
+    required this.gutterPixels,
+  });
+}
 
 /// Normalized 2D coordinate (`0.0..1.0`).
 class NormPoint {
@@ -41,30 +61,136 @@ class EraseStrokeInput {
 class AdvancedTools {
   AdvancedTools._();
 
-  /// Splits a two-page book spread horizontally around [splitRatio].
+  /// Computes deterministic left/right crop bounds for a book spread of [width] pixels,
+  /// applying a symmetric center gutter trim ([gutterTrimRatio], default ~1.5% total)
+  /// so the dark center binding spine doesn't bleed onto either split page.
+  static BookSplitBounds computeBookSplitBounds({
+    required int width,
+    double splitRatio = 0.5,
+    double gutterTrimRatio = 0.015,
+  }) {
+    if (width < 48) {
+      final mid = math.max(1, width ~/ 2);
+      return BookSplitBounds(
+        leftStart: 0,
+        leftWidth: mid,
+        rightStart: mid,
+        rightWidth: math.max(1, width - mid),
+        gutterPixels: 0,
+      );
+    }
+    final clampedRatio = splitRatio.clamp(0.25, 0.75);
+    final clampedGutter = gutterTrimRatio.clamp(0.0, 0.08);
+    final splitX = (width * clampedRatio).round().clamp(24, width - 24);
+    final maxHalfGutter = math.max(0, math.min(splitX - 16, width - splitX - 16));
+    final halfGutter =
+        (width * clampedGutter * 0.5).round().clamp(0, maxHalfGutter);
+
+    final leftW = math.max(16, splitX - halfGutter);
+    final rightStart = math.min(width - 16, splitX + halfGutter);
+    final rightW = math.max(16, width - rightStart);
+    return BookSplitBounds(
+      leftStart: 0,
+      leftWidth: leftW,
+      rightStart: rightStart,
+      rightWidth: rightW,
+      gutterPixels: rightStart - leftW,
+    );
+  }
+
+  /// Splits a two-page book spread using native Android acceleration when available,
+  /// falling back cleanly to pure-Dart [splitBookSpread] on Windows/Linux/tests.
+  static Future<List<Uint8List>> splitBookSpreadAuto({
+    required Uint8List rawBytes,
+    double splitRatio = 0.5,
+    double gutterTrimRatio = 0.015,
+    bool rtlOrder = false,
+    QuadPoints? outerQuad,
+    QuadPoints? fallbackQuad,
+    bool autoDetectQuad = true,
+  }) async {
+    final native = await NativeFastImage.splitBookSpread(
+      bytes: rawBytes,
+      splitRatio: splitRatio,
+      gutterTrimRatio: gutterTrimRatio,
+      rtlOrder: rtlOrder,
+      autoDetectQuad: autoDetectQuad,
+      quad: outerQuad,
+      fallbackQuad: fallbackQuad,
+    );
+    if (native != null && native.length == 2) {
+      return native;
+    }
+    return splitBookSpread(
+      rawBytes: rawBytes,
+      splitRatio: splitRatio,
+      gutterTrimRatio: gutterTrimRatio,
+      rtlOrder: rtlOrder,
+      outerQuad: (outerQuad != null && !outerQuad.isFullFrame)
+          ? outerQuad
+          : fallbackQuad,
+    );
+  }
+
+  /// Splits a two-page book spread horizontally around [splitRatio] with an optional
+  /// outer spread perspective warp ([outerQuad]) and symmetric center gutter trim
+  /// ([gutterTrimRatio], default 1.5%).
   /// Returns `[firstPage, secondPage]` in reading order (`[right, left]` if [rtlOrder]).
   static Future<List<Uint8List>> splitBookSpread({
     required Uint8List rawBytes,
     double splitRatio = 0.5,
+    double gutterTrimRatio = 0.015,
     bool rtlOrder = false,
+    QuadPoints? outerQuad,
     FilterParams? pageFilter,
   }) {
     final filterJson = pageFilter?.toJson();
+    final quadList = (outerQuad != null && !outerQuad.isFullFrame)
+        ? [
+            outerQuad.topLeft.x,
+            outerQuad.topLeft.y,
+            outerQuad.topRight.x,
+            outerQuad.topRight.y,
+            outerQuad.bottomRight.x,
+            outerQuad.bottomRight.y,
+            outerQuad.bottomLeft.x,
+            outerQuad.bottomLeft.y,
+          ]
+        : null;
     return Isolate.run(() {
       final decoded = img.decodeImage(rawBytes);
       if (decoded == null) {
         throw const FormatException('Could not decode book spread image.');
       }
-      final upright = img.bakeOrientation(decoded);
-      final clamped = splitRatio.clamp(0.25, 0.75);
-      final splitX = (upright.width * clamped).round().clamp(16, upright.width - 16);
+      var upright = img.bakeOrientation(decoded);
+      if (quadList != null) {
+        final q = QuadPoints(
+          topLeft: PointF(quadList[0], quadList[1]),
+          topRight: PointF(quadList[2], quadList[3]),
+          bottomRight: PointF(quadList[4], quadList[5]),
+          bottomLeft: PointF(quadList[6], quadList[7]),
+        );
+        upright = PerspectiveTransformer.warpQuad(upright, q, maxOutputDim: 3200);
+      }
 
-      var left = img.copyCrop(upright, x: 0, y: 0, width: splitX, height: upright.height);
+      final bounds = computeBookSplitBounds(
+        width: upright.width,
+        splitRatio: splitRatio,
+        gutterTrimRatio: gutterTrimRatio,
+      );
+
+      var left = img.copyCrop(
+        upright,
+        x: bounds.leftStart,
+        y: 0,
+        width: bounds.leftWidth,
+        height: upright.height,
+      );
       var right = img.copyCrop(
         upright,
-        x: splitX,
+        x: bounds.rightStart,
         y: 0,
-        width: upright.width - splitX,
+        width: bounds.rightWidth,
         height: upright.height,
       );
 

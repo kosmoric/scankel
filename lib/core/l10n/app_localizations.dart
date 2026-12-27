@@ -65,6 +65,22 @@ class AppLocalizations {
           .replaceAll('{ext}', ext)
           .replaceAll('{size}', size);
 
+  String downloadOcrPackBtn(String size) =>
+      t('downloadOcrPackBtn').replaceAll('{size}', size);
+
+  String deletePackConfirm(String name, String size) =>
+      t('deletePackConfirm').replaceAll('{name}', name).replaceAll('{size}', size);
+
+  String allPagesCount(int count) =>
+      t('allPagesCount').replaceAll('{n}', '$count');
+
+  String extractingPageOf(int current, int total) => t('extractingPageOf')
+      .replaceAll('{c}', '$current')
+      .replaceAll('{t}', '$total');
+
+  String pdfProtectedWith(String algo) =>
+      t('pdfProtectedWith').replaceAll('{algo}', algo);
+
   String get appName => 'Scankel';
   String get allDocuments => t('allDocuments');
   String get folders => t('folders');
@@ -275,6 +291,40 @@ class AppLocalizations {
   String get enhancing => t('enhancing');
   String get reviewTitle => t('reviewTitle');
   String get edit => t('edit');
+  String get bookScan => t('bookScan');
+  String get bookLtrOrder => t('bookLtrOrder');
+  String get bookRtlOrder => t('bookRtlOrder');
+  String get scanNextSpread => t('scanNextSpread');
+  String get splittingSpread => t('splittingSpread');
+  String get ocrPacks => t('ocrPacks');
+  String get manageOcrPacks => t('manageOcrPacks');
+  String get downloadPack => t('downloadPack');
+  String get downloaded => t('downloaded');
+  String get notDownloaded => t('notDownloaded');
+  String get downloading => t('downloading');
+  String get packEnglish => t('packEnglish');
+  String get packArabic => t('packArabic');
+  String get packKurdish => t('packKurdish');
+  String get thisPage => t('thisPage');
+  String get exportTxt => t('exportTxt');
+  String get ocrOfflineReadyNote => t('ocrOfflineReadyNote');
+  String get ocrPackMissingHint => t('ocrPackMissingHint');
+  String get protectPdf => t('protectPdf');
+  String get tierLight => t('tierLight');
+  String get tierLightDesc => t('tierLightDesc');
+  String get tierBalanced => t('tierBalanced');
+  String get tierBalancedDesc => t('tierBalancedDesc');
+  String get tierHigh => t('tierHigh');
+  String get tierHighDesc => t('tierHighDesc');
+  String get tierMaximum => t('tierMaximum');
+  String get tierMaximumDesc => t('tierMaximumDesc');
+  String get compressingPdf => t('compressingPdf');
+  String get confirmPassword => t('confirmPassword');
+  String get passwordsDoNotMatch => t('passwordsDoNotMatch');
+  String get enterPassword => t('enterPassword');
+  String get encryptingPdf => t('encryptingPdf');
+  String get advancedPdfTools => t('advancedPdfTools');
+  String get recommended => t('recommended');
 
   static const Map<String, String> _en = {
     'allDocuments': 'All Documents',
@@ -498,6 +548,48 @@ class AppLocalizations {
     'enhancing': 'Enhancing…',
     'reviewTitle': 'Review',
     'edit': 'Edit',
+    'bookScan': 'Book Scan',
+    'bookLtrOrder': 'LTR (1 | 2)',
+    'bookRtlOrder': 'RTL (2 | 1)',
+    'scanNextSpread': 'Scan Next',
+    'splittingSpread': 'Splitting spread…',
+    'ocrPacks': 'OCR Languages',
+    'manageOcrPacks': 'Offline OCR Packs',
+    'downloadOcrPackBtn': 'Download Kurdish / Arabic OCR ({size})',
+    'downloadPack': 'Download',
+    'downloaded': 'Installed',
+    'notDownloaded': 'Not downloaded',
+    'downloading': 'Downloading…',
+    'deletePackConfirm':
+        'Delete {name} offline OCR pack ({size})? You can re-download it anytime.',
+    'packEnglish': 'English (Latin)',
+    'packArabic': 'Arabic',
+    'packKurdish': 'Kurdish Sorani (Arabic Script)',
+    'thisPage': 'This Page',
+    'allPagesCount': 'All Pages ({n})',
+    'exportTxt': 'Export .txt',
+    'extractingPageOf': 'Extracting page {c} / {t}…',
+    'ocrOfflineReadyNote':
+        '100% offline OCR. Optional language packs are stored locally outside cache.',
+    'ocrPackMissingHint':
+        'Download the offline language pack once to extract Kurdish Sorani & Arabic text completely offline.',
+    'protectPdf': 'Protect PDF',
+    'tierLight': 'Light',
+    'tierLightDesc': 'Barely noticeable · 180 DPI',
+    'tierBalanced': 'Balanced',
+    'tierBalancedDesc': 'Recommended · 150 DPI',
+    'tierHigh': 'High',
+    'tierHighDesc': 'Small file · 120 DPI',
+    'tierMaximum': 'Maximum',
+    'tierMaximumDesc': 'Smallest size · 96 DPI',
+    'compressingPdf': 'Compressing PDF…',
+    'confirmPassword': 'Confirm password',
+    'passwordsDoNotMatch': 'Passwords do not match.',
+    'enterPassword': 'Enter a password to protect this PDF.',
+    'encryptingPdf': 'Encrypting PDF…',
+    'pdfProtectedWith': 'Protected ({algo})',
+    'advancedPdfTools': 'Advanced PDF Tools',
+    'recommended': 'Recommended',
   };
 
   static const Map<String, String> _ar = {
@@ -721,6 +813,48 @@ class AppLocalizations {
     'enhancing': 'جارٍ التحسين…',
     'reviewTitle': 'مراجعة',
     'edit': 'تعديل',
+    'bookScan': 'مسح كتاب',
+    'bookLtrOrder': 'LTR (1 | 2)',
+    'bookRtlOrder': 'RTL (2 | 1)',
+    'scanNextSpread': 'مسح التالي',
+    'splittingSpread': 'جارٍ تقسيم الصفحتين…',
+    'ocrPacks': 'لغات OCR',
+    'manageOcrPacks': 'حزم OCR دون إنترنت',
+    'downloadOcrPackBtn': 'تنزيل OCR الكردية / العربية ({size})',
+    'downloadPack': 'تنزيل',
+    'downloaded': 'مثبّت',
+    'notDownloaded': 'غير مثبّت',
+    'downloading': 'جارٍ التنزيل…',
+    'deletePackConfirm':
+        'حذف حزمة OCR "{name}" ({size})؟ يمكنك إعادة تنزيلها في أي وقت.',
+    'packEnglish': 'الإنجليزية (لاتينية)',
+    'packArabic': 'العربية',
+    'packKurdish': 'الكردية السورانية (خط عربي)',
+    'thisPage': 'هذه الصفحة',
+    'allPagesCount': 'كل الصفحات ({n})',
+    'exportTxt': 'تصدير .txt',
+    'extractingPageOf': 'استخراج الصفحة {c} / {t}…',
+    'ocrOfflineReadyNote':
+        'استخراج نص 100% دون إنترنت. حزم اللغات الاختيارية تُحفظ محلياً خارج الذاكرة المؤقتة.',
+    'ocrPackMissingHint':
+        'نزّل حزمة اللغة مرة واحدة لاستخراج النصوص العربية والكردية السورانية دون إنترنت بالكامل.',
+    'protectPdf': 'حماية PDF',
+    'tierLight': 'خفيف',
+    'tierLightDesc': 'غير ملحوظ تقريباً · 180 DPI',
+    'tierBalanced': 'متوازن',
+    'tierBalancedDesc': 'موصى به · 150 DPI',
+    'tierHigh': 'عالي',
+    'tierHighDesc': 'ملف صغير · 120 DPI',
+    'tierMaximum': 'أقصى',
+    'tierMaximumDesc': 'أصغر حجم · 96 DPI',
+    'compressingPdf': 'جارٍ ضغط PDF…',
+    'confirmPassword': 'تأكيد كلمة المرور',
+    'passwordsDoNotMatch': 'كلمتا المرور غير متطابقتين.',
+    'enterPassword': 'أدخل كلمة مرور لحماية ملف PDF.',
+    'encryptingPdf': 'جارٍ تشفير PDF…',
+    'pdfProtectedWith': 'محمي ({algo})',
+    'advancedPdfTools': 'أدوات PDF المتقدمة',
+    'recommended': 'موصى به',
   };
 
   static const Map<String, String> _ckb = {
@@ -945,6 +1079,48 @@ class AppLocalizations {
     'enhancing': 'باشتر دەکرێت…',
     'reviewTitle': 'پێداچوونەوە',
     'edit': 'دەستکاری',
+    'bookScan': 'سکانی کتێب',
+    'bookLtrOrder': 'LTR (1 | 2)',
+    'bookRtlOrder': 'RTL (2 | 1)',
+    'scanNextSpread': 'سکانی داهاتوو',
+    'splittingSpread': 'دابەشکردنی دوو پەڕە…',
+    'ocrPacks': 'زمانەکانی OCR',
+    'manageOcrPacks': 'پاکێجەکانی OCRی ئۆفلاین',
+    'downloadOcrPackBtn': 'داگرتنی OCRی کوردی / عەرەبی ({size})',
+    'downloadPack': 'داگرتن',
+    'downloaded': 'دامەزراوە',
+    'notDownloaded': 'دانەگیراوە',
+    'downloading': 'دادەگیرێت…',
+    'deletePackConfirm':
+        'پاکێجی OCRی "{name}" ({size}) بسڕدرێتەوە؟ هەر کاتێک دەتوانیت دووبارە دایبگریتەوە.',
+    'packEnglish': 'ئینگلیزی (لاتینی)',
+    'packArabic': 'عەرەبی',
+    'packKurdish': 'کوردیی سۆرانی (ئەلفوبێی عەرەبی)',
+    'thisPage': 'ئەم پەڕەیە',
+    'allPagesCount': 'هەموو پەڕەکان ({n})',
+    'exportTxt': 'هەناردەی .txt',
+    'extractingPageOf': 'دەرهێنانی پەڕەی {c} / {t}…',
+    'ocrOfflineReadyNote':
+        'دەرهێنانی دەقی 100% بێ ئینتەرنێت. پاکێجەکانی زمان بە شێوەی هەمیشەیی لەسەر ئامێرەکە پاشەکەوت دەکرێن.',
+    'ocrPackMissingHint':
+        'پاکێجی زمانەکە تەنها یەکجار دابگرە بۆ دەرهێنانی دەقی کوردیی سۆرانی و عەرەبی بە تەواوی بێ ئینتەرنێت.',
+    'protectPdf': 'پاراستنی PDF',
+    'tierLight': 'کەم',
+    'tierLightDesc': 'بە ئەستەم هەستی پێدەکرێت · 180 DPI',
+    'tierBalanced': 'هاوسەنگ',
+    'tierBalancedDesc': 'پێشنیارکراو · 150 DPI',
+    'tierHigh': 'بەرز',
+    'tierHighDesc': 'پەڕگەی بچووک · 120 DPI',
+    'tierMaximum': 'ئەوپەڕی',
+    'tierMaximumDesc': 'بچووکترین قەبارە · 96 DPI',
+    'compressingPdf': 'پەستاندنی PDF…',
+    'confirmPassword': 'دڵنیابوونەوە لە وشەی نهێنی',
+    'passwordsDoNotMatch': 'وشە نهێنییەکان یەک ناگرنەوە.',
+    'enterPassword': 'وشەیەکی نهێنی بنووسە بۆ پاراستنی ئەم PDFە.',
+    'encryptingPdf': 'شێفرەکردنی PDF…',
+    'pdfProtectedWith': 'پارێزراو ({algo})',
+    'advancedPdfTools': 'ئامرازە پێشکەوتووەکانی PDF',
+    'recommended': 'پێشنیارکراو',
   };
 }
 

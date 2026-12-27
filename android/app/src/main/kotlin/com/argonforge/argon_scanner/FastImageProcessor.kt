@@ -56,6 +56,7 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
             "filterImage" -> handleFilterImage(call, result)
             "renderAndSplitThumb" -> handleRenderAndSplitThumb(call, result)
             "normalizeImage" -> handleNormalizeImage(call, result)
+            "splitBookSpread" -> handleSplitBookSpread(call, result)
             else -> result.notImplemented()
         }
     }
@@ -376,6 +377,87 @@ class FastImageProcessor(context: Context) : MethodChannel.MethodCallHandler {
                 mainHandler.post { result.success(jpg) }
             } catch (e: Throwable) {
                 mainHandler.post { result.error("IMG_ERR", e.message ?: e.toString(), null) }
+            }
+        }
+    }
+
+    /**
+     * Book Split Mode pipeline (~80ms on Android):
+     * 1. Decode full-res capture up to 3600px upright (EXIF corrected).
+     * 2. Perspective-warp outer book spread quad if detected/supplied, else full frame.
+     * 3. Split cleanly down the center spine (`splitRatio`) with a subtle symmetric
+     *    `gutterTrimRatio` (~1.5% total center strip) so dark spine shadows don't bleed.
+     * 4. Return ordered `[firstPageJpg, secondPageJpg]` (`RTL`: right -> left, `LTR`: left -> right).
+     */
+    private fun handleSplitBookSpread(call: MethodCall, result: MethodChannel.Result) {
+        val bytes = call.argument<ByteArray>("bytes") ?: run {
+            result.error("ARG_ERROR", "Missing bytes", null)
+            return
+        }
+        val splitRatio = (call.argument<Number>("splitRatio")?.toFloat() ?: 0.5f).coerceIn(0.25f, 0.75f)
+        val gutterTrimRatio = (call.argument<Number>("gutterTrimRatio")?.toFloat() ?: 0.015f).coerceIn(0f, 0.08f)
+        val rtlOrder = call.argument<Boolean>("rtlOrder") ?: false
+        val autoDetectQuad = call.argument<Boolean>("autoDetectQuad") ?: true
+        val maxSpreadDim = call.argument<Int>("maxSpreadDim") ?: 3200
+        val jpegQuality = call.argument<Int>("jpegQuality") ?: 92
+        val passedQuad = parseQuadArg(call, "quad")
+        val fallbackQuad = parseQuadArg(call, "fallbackQuad")
+
+        executor.execute {
+            try {
+                val t0 = System.currentTimeMillis()
+                val decodeCap = max(maxSpreadDim, 3600)
+                val upright = decodeUprightDownscaled(bytes, decodeCap)
+                    ?: throw IllegalArgumentException("Could not decode book spread bytes.")
+
+                var effectiveQuad: FloatArray? = null
+                if (passedQuad != null && !isFullFrameQuad(passedQuad)) {
+                    effectiveQuad = passedQuad
+                } else if (autoDetectQuad) {
+                    val det = cornerDetector.detectFromBitmap(upright)
+                    val hasValidFallback = fallbackQuad != null &&
+                        !isFullFrameQuad(fallbackQuad) &&
+                        DocCornerDetector.isValidGeometry(fallbackQuad)
+                    if (det.found && !isFullFrameQuad(det.quad) && det.confidence >= 0.65f) {
+                        effectiveQuad = refineQuadToEdges(upright, det.quad)
+                    } else if (hasValidFallback) {
+                        effectiveQuad = refineQuadToEdges(upright, fallbackQuad!!)
+                    }
+                } else if (fallbackQuad != null && !isFullFrameQuad(fallbackQuad) && DocCornerDetector.isValidGeometry(fallbackQuad)) {
+                    effectiveQuad = refineQuadToEdges(upright, fallbackQuad)
+                }
+
+                val spread = if (effectiveQuad != null) {
+                    warpQuadNative(upright, effectiveQuad, maxSpreadDim)
+                } else {
+                    scaleDownIfNeeded(upright, maxSpreadDim)
+                }
+                if (spread !== upright) upright.recycle()
+
+                val w = spread.width
+                val h = spread.height
+                val splitX = (w * splitRatio).roundToInt().coerceIn(24, max(24, w - 24))
+                val halfGutter = ((w * gutterTrimRatio * 0.5f).roundToInt())
+                    .coerceIn(0, max(0, min(splitX - 16, w - splitX - 16)))
+
+                val leftW = (splitX - halfGutter).coerceAtLeast(16)
+                val rightStart = (splitX + halfGutter).coerceAtMost(w - 16)
+                val rightW = (w - rightStart).coerceAtLeast(16)
+
+                val leftBmp = Bitmap.createBitmap(spread, 0, 0, leftW, h)
+                val rightBmp = Bitmap.createBitmap(spread, rightStart, 0, rightW, h)
+                spread.recycle()
+
+                val leftJpg = encodeJpeg(leftBmp, jpegQuality)
+                val rightJpg = encodeJpeg(rightBmp, jpegQuality)
+                leftBmp.recycle()
+                rightBmp.recycle()
+
+                val ordered = if (rtlOrder) listOf(rightJpg, leftJpg) else listOf(leftJpg, rightJpg)
+                Log.i("FastImageProcessor", "splitBookSpread (${w}x${h}, rtl=$rtlOrder, gutter=${halfGutter * 2}px) done in ${System.currentTimeMillis() - t0} ms")
+                mainHandler.post { result.success(ordered) }
+            } catch (e: Throwable) {
+                mainHandler.post { result.error("BOOK_ERR", e.message ?: e.toString(), null) }
             }
         }
     }

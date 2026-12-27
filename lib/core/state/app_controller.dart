@@ -686,7 +686,11 @@ class AppController extends ChangeNotifier {
     if (doc == null) return '';
     final page = doc.pages.firstWhere((p) => p.id == pageId);
     final imgPath = paths.processedPath(page.processedFile);
-    final text = await OcrService.recognizeFile(imgPath, languageHint: languageHint);
+    final text = await OcrService.recognizeFile(
+      imgPath,
+      languageHint: languageHint,
+      tessdataRootPath: paths.root.path,
+    );
     await updatePage(
       docId: docId,
       pageId: pageId,
@@ -694,6 +698,37 @@ class AppController extends ChangeNotifier {
       rerender: false,
     );
     return text;
+  }
+
+  /// Extracts text across every page of a document, saves each page's OCR text
+  /// locally for offline search, and returns the per-page list of extracted strings.
+  Future<List<String>> runOcrOnDocument({
+    required String docId,
+    String languageHint = 'eng',
+    void Function(int currentPage, int totalPages)? onProgress,
+  }) async {
+    final doc = repository.getDocument(docId);
+    if (doc == null || doc.pages.isEmpty) return const [];
+    final results = <String>[];
+    final total = doc.pages.length;
+    for (int i = 0; i < total; i++) {
+      onProgress?.call(i + 1, total);
+      final page = doc.pages[i];
+      final imgPath = paths.processedPath(page.processedFile);
+      final text = await OcrService.recognizeFile(
+        imgPath,
+        languageHint: languageHint,
+        tessdataRootPath: paths.root.path,
+      );
+      await updatePage(
+        docId: docId,
+        pageId: page.id,
+        ocrText: text,
+        rerender: false,
+      );
+      results.add(text);
+    }
+    return results;
   }
 
   // ---- Signatures ----
