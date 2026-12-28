@@ -48,7 +48,7 @@ flutter build linux --release
 ```
 
 ## Automated Releases (CI/CD)
-Pushing to `main` or pushing a version tag (`v1.1.2`) triggers [`.github/workflows/build.yml`](.github/workflows/build.yml), which builds and attaches the Android split `.apk`s, Windows `.exe` installer (+ portable `.zip`), and Linux `.AppImage`, `.deb`, and `.tar.gz` to GitHub Releases.
+Pushing to `main` or pushing a version tag (`v1.1.3`) triggers [`.github/workflows/build.yml`](.github/workflows/build.yml), which builds and attaches the Android split `.apk`s, Windows `.exe` installer (+ portable `.zip`), and Linux `.AppImage`, `.deb`, and `.tar.gz` to GitHub Releases.
 
 ## Desktop Offline OCR Setup
 - **Linux:** `sudo apt install tesseract-ocr tesseract-ocr-eng tesseract-ocr-ara` (optional `tesseract-ocr-script-arab` for Kurdish Sorani)

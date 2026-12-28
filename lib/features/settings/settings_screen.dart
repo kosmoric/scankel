@@ -377,7 +377,8 @@ class SettingsScreen extends StatelessWidget {
                     name: 'Kynstel',
                     description: l10n.kynstelDesc,
                     url: AppConstants.kynstelUrl,
-                    iconBgColor: bgColor,
+                    iconBgColor: _darkBg,
+                    iconScale: 0.74,
                     borderColor: borderColor,
                     textPrimary: textPrimary,
                     textMuted: textMuted,
@@ -390,7 +391,7 @@ class SettingsScreen extends StatelessWidget {
                     name: 'Cutkel',
                     description: l10n.cutkelDesc,
                     url: AppConstants.cutkelUrl,
-                    iconBgColor: bgColor,
+                    iconBgColor: _darkBg,
                     borderColor: borderColor,
                     textPrimary: textPrimary,
                     textMuted: textMuted,
@@ -506,6 +507,7 @@ class _KosmoricProductRow extends StatelessWidget {
   final String description;
   final String url;
   final Color iconBgColor;
+  final double iconScale;
   final Color borderColor;
   final Color textPrimary;
   final Color textMuted;
@@ -518,6 +520,7 @@ class _KosmoricProductRow extends StatelessWidget {
     required this.description,
     required this.url,
     required this.iconBgColor,
+    this.iconScale = 1.0,
     required this.borderColor,
     required this.textPrimary,
     required this.textMuted,
@@ -528,6 +531,7 @@ class _KosmoricProductRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final displayUrl = url.replaceFirst('https://', '');
+    final iconSize = 44.0 * iconScale;
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
       child: Row(
@@ -542,11 +546,13 @@ class _KosmoricProductRow extends StatelessWidget {
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(9),
-              child: Image.asset(
-                assetPath,
-                width: 44,
-                height: 44,
-                fit: BoxFit.cover,
+              child: Center(
+                child: Image.asset(
+                  assetPath,
+                  width: iconSize,
+                  height: iconSize,
+                  fit: BoxFit.contain,
+                ),
               ),
             ),
           ),
