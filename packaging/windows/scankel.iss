@@ -1,8 +1,8 @@
 ; Scankel Inno Setup Script (Windows x64 Installer)
-; Built by Kosmoric — Free, Open-Source & Offline
+; Built by Kosmoric — Free, Open-Source & On-Device
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.1.3"
+  #define MyAppVersion "1.1.4"
 #endif
 
 #define MyAppName "Scankel"

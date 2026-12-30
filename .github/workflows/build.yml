@@ -203,7 +203,7 @@ jobs:
           Maintainer: Kosmoric <https://kosmoric.github.io/scankel/>
           Homepage: https://kosmoric.github.io/scankel/
           Depends: libgtk-3-0, libstdc++6, liblzma5
-          Description: Clean, free, open-source offline document scanner by Kosmoric.
+          Description: Clean, free, open-source on-device document scanner by Kosmoric.
           EOF
 
           cat > "$DEB_DIR/DEBIAN/postinst" <<'EOF'
@@ -253,15 +253,15 @@ jobs:
           make_latest: ${{ needs.determine-version.outputs.is_tag == 'true' && 'true' || 'false' }}
           body: |
             ## Scankel ${{ needs.determine-version.outputs.version }}
-            Built by **Kosmoric** — 100% Free, Open-Source & Offline.
-            - Zero ads · Zero watermarks · Zero accounts · Zero cloud dependencies.
+            Built by **Kosmoric** — Free, Open-Source & On-Device.
+            - No ads · No watermarks · No accounts · No cloud dependencies.
 
             ### Downloads
             - **Android:** `Scankel-*-android-arm64-v8a.apk` (recommended for most modern phones), `armeabi-v7a`, or `x86_64`
             - **Windows:** `Scankel-*-windows-x64-setup.exe` (installer) or `*-portable.zip`
             - **Linux:** `Scankel-*-x86_64.AppImage`, `*-linux-x64.deb` (Ubuntu/Debian/Mint), or `*-linux-x64.tar.gz`
 
-            > **Desktop Offline OCR:** Install `tesseract-ocr` (`tesseract-ocr-eng`, plus optional `tesseract-ocr-ara` / `tesseract-ocr-kur`) on Linux/Windows for offline OCR, or Windows uses the built-in Windows Media OCR fallback automatically.
+            > **Desktop OCR:** Install `tesseract-ocr` (`tesseract-ocr-eng`, plus optional `tesseract-ocr-ara` / `tesseract-ocr-kur`) on Linux/Windows for local OCR, or Windows uses the built-in Windows Media OCR fallback automatically.
           files: |
             artifacts/*.apk
             artifacts/*.exe

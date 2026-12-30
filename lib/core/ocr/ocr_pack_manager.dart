@@ -259,7 +259,7 @@ class OcrPackManager {
       if (cancelToken?.isCancelled == true) {
         throw const OcrDownloadCancelledException();
       }
-      req.headers.set(HttpHeaders.userAgentHeader, 'Scankel-OfflineOCR/1.1.3');
+      req.headers.set(HttpHeaders.userAgentHeader, 'Scankel-OCR/1.1.4');
       final res = await req.close().timeout(const Duration(seconds: 25));
       if (cancelToken?.isCancelled == true) {
         throw const OcrDownloadCancelledException();

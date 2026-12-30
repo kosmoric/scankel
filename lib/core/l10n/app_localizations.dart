@@ -426,9 +426,9 @@ class AppLocalizations {
     'about': 'About',
     'moreByKosmoric': 'More by Kosmoric',
     'kynstelDesc': 'AI platform by Kosmoric',
-    'cutkelDesc': 'Free, offline video editor',
+    'cutkelDesc': 'Free, open-source video editor',
     'privacyNotice':
-        'Zero ads · Zero watermarks · Zero accounts · 100% offline local storage.',
+        'No Ads · No Watermarks · No Accounts · Private & On-Device.',
     'copyLink': 'Copy link',
     'copied': 'Copied to clipboard',
     'mergePdfs': 'Merge PDFs',
@@ -444,9 +444,9 @@ class AppLocalizations {
     'backSide': 'Back Side',
     'createIdPdf': 'Create A4 ID Card',
     'idCardLabel': 'ID Card',
-    'noOcrText': 'No text extracted yet. Tap "Extract Text" to run offline OCR.',
+    'noOcrText': 'No text extracted yet. Tap "Extract Text" to run on-device OCR.',
     'ocrAndroidNote':
-        '100% offline OCR supporting English, Arabic, and Kurdish Sorani via on-device Tesseract 5 & ML Kit.',
+        'Private on-device OCR supporting English, Arabic, and Kurdish Sorani via Tesseract 5 & ML Kit.',
     'ocrSavedLocally': 'OCR text saved locally.',
     'extractText': 'Extract Text',
     'copyText': 'Copy All',
@@ -550,14 +550,14 @@ class AppLocalizations {
     'enhancing': 'Enhancing…',
     'reviewTitle': 'Review',
     'edit': 'Edit',
-    'manageOcrPacks': 'Offline OCR Packs',
+    'manageOcrPacks': 'OCR Language Packs',
     'downloadOcrPackBtn': 'Download Kurdish / Arabic OCR ({size})',
     'downloadPack': 'Download',
     'downloaded': 'Installed',
     'notDownloaded': 'Not downloaded',
     'downloading': 'Downloading…',
     'deletePackConfirm':
-        'Delete {name} offline OCR pack ({size})? You can re-download it anytime.',
+        'Delete {name} OCR language pack ({size})? You can re-download it anytime.',
     'packEnglish': 'English (Latin)',
     'packArabic': 'Arabic',
     'packKurdish': 'Kurdish Sorani (Arabic Script)',
@@ -566,9 +566,9 @@ class AppLocalizations {
     'exportTxt': 'Export .txt',
     'extractingPageOf': 'Extracting page {c} / {t}…',
     'ocrOfflineReadyNote':
-        '100% offline OCR. Optional language packs are stored locally outside cache.',
+        'Private on-device OCR. Optional language packs are stored locally outside cache.',
     'ocrPackMissingHint':
-        'Download the offline language pack once to extract Kurdish Sorani & Arabic text completely offline.',
+        'Download this language pack once to extract Kurdish Sorani & Arabic text directly on your device.',
     'protectPdf': 'Protect PDF',
     'tierLight': 'Light',
     'tierLightDesc': 'Barely noticeable · 180 DPI',
@@ -592,9 +592,9 @@ class AppLocalizations {
     'cacheAlreadyEmpty': 'Cache is already empty.',
     'downloadCancelled': 'Download cancelled.',
     'offlineDownloadError':
-        'No internet connection. Connect briefly to download this offline OCR pack.',
+        'Could not connect. Check your network connection and try downloading this OCR language pack again.',
     'desktopTesseractHint':
-        'Install Tesseract OCR on this computer to extract Kurdish Sorani & Arabic offline.',
+        'Install Tesseract OCR on this computer to extract Kurdish Sorani & Arabic text locally.',
     'rc4AsciiPasswordHint':
         'Desktop RC4-128 supports Latin/ASCII passwords best. Non-Latin characters may not match across readers.',
     'compressedNotSmaller':
@@ -705,8 +705,8 @@ class AppLocalizations {
     'about': 'حول التطبيق',
     'moreByKosmoric': 'المزيد من Kosmoric',
     'kynstelDesc': 'منصة ذكاء اصطناعي من Kosmoric',
-    'cutkelDesc': 'محرر فيديو مجاني دون إنترنت',
-    'privacyNotice': 'بلا إعلانات · بلا علامات مائية · بلا حسابات · يعمل بالكامل دون إنترنت.',
+    'cutkelDesc': 'محرر فيديو مجاني ومفتوح المصدر',
+    'privacyNotice': 'بلا إعلانات · بلا علامات مائية · بلا حسابات · خاص وعلى جهازك.',
     'copyLink': 'نسخ الرابط',
     'copied': 'تم النسخ',
     'mergePdfs': 'دمج ملفات PDF',
@@ -722,9 +722,9 @@ class AppLocalizations {
     'backSide': 'الوجه الخلفي',
     'createIdPdf': 'إنشاء هوية A4',
     'idCardLabel': 'بطاقة هوية',
-    'noOcrText': 'لم يُستخرج نص بعد. اضغط على "استخراج النص" لتشغيل OCR محلياً.',
+    'noOcrText': 'لم يُستخرج نص بعد. اضغط على "استخراج النص" لتشغيل OCR على جهازك.',
     'ocrAndroidNote':
-        'استخراج نص 100% دون إنترنت يدعم الإنجليزية والعربية والكردية السورانية عبر Tesseract 5 وML Kit على الجهاز.',
+        'استخراج نص خاص على جهازك يدعم الإنجليزية والعربية والكردية السورانية عبر Tesseract 5 وML Kit.',
     'ocrSavedLocally': 'تم حفظ نص OCR محلياً.',
     'extractText': 'استخراج النص',
     'copyText': 'نسخ الكل',
@@ -828,14 +828,14 @@ class AppLocalizations {
     'enhancing': 'جارٍ التحسين…',
     'reviewTitle': 'مراجعة',
     'edit': 'تعديل',
-    'manageOcrPacks': 'حزم OCR دون إنترنت',
+    'manageOcrPacks': 'حزم لغات OCR',
     'downloadOcrPackBtn': 'تنزيل OCR الكردية / العربية ({size})',
     'downloadPack': 'تنزيل',
     'downloaded': 'مثبّت',
     'notDownloaded': 'غير مثبّت',
     'downloading': 'جارٍ التنزيل…',
     'deletePackConfirm':
-        'حذف حزمة OCR "{name}" ({size})؟ يمكنك إعادة تنزيلها في أي وقت.',
+        'حذف حزمة لغة OCR "{name}" ({size})؟ يمكنك إعادة تنزيلها في أي وقت.',
     'packEnglish': 'الإنجليزية (لاتينية)',
     'packArabic': 'العربية',
     'packKurdish': 'الكردية السورانية (خط عربي)',
@@ -844,9 +844,9 @@ class AppLocalizations {
     'exportTxt': 'تصدير .txt',
     'extractingPageOf': 'استخراج الصفحة {c} / {t}…',
     'ocrOfflineReadyNote':
-        'استخراج نص 100% دون إنترنت. حزم اللغات الاختيارية تُحفظ محلياً خارج الذاكرة المؤقتة.',
+        'استخراج نص خاص على جهازك. حزم اللغات الاختيارية تُحفظ محلياً خارج الذاكرة المؤقتة.',
     'ocrPackMissingHint':
-        'نزّل حزمة اللغة مرة واحدة لاستخراج النصوص العربية والكردية السورانية دون إنترنت بالكامل.',
+        'نزّل حزمة اللغة مرة واحدة لاستخراج النصوص العربية والكردية السورانية مباشرة على جهازك.',
     'protectPdf': 'حماية PDF',
     'tierLight': 'خفيف',
     'tierLightDesc': 'غير ملحوظ تقريباً · 180 DPI',
@@ -870,9 +870,9 @@ class AppLocalizations {
     'cacheAlreadyEmpty': 'الذاكرة المؤقتة فارغة بالفعل.',
     'downloadCancelled': 'تم إلغاء التنزيل.',
     'offlineDownloadError':
-        'لا يوجد اتصال بالإنترنت. اتصل مؤقتاً لتنزيل حزمة OCR للعمل دون إنترنت.',
+        'تعذّر الاتصال. تحقق من اتصالك بالشبكة وحاول تنزيل حزمة لغة OCR مجدداً.',
     'desktopTesseractHint':
-        'ثبّت Tesseract OCR على هذا الجهاز لاستخراج العربية والكردية السورانية دون إنترنت.',
+        'ثبّت Tesseract OCR على هذا الجهاز لاستخراج العربية والكردية السورانية محلياً.',
     'rc4AsciiPasswordHint':
         'يدعم تشفير RC4-128 على سطح المكتب كلمات المرور اللاتينية/ASCII بشكل أفضل.',
     'compressedNotSmaller':
@@ -983,9 +983,9 @@ class AppLocalizations {
     'about': 'دەربارە',
     'moreByKosmoric': 'بەرهەمەکانی تری Kosmoric',
     'kynstelDesc': 'پلاتفۆرمی AI لەلایەن Kosmoric',
-    'cutkelDesc': 'دەستکاریکەری ڤیدیۆی بێبەرامبەر و ئۆفلاین',
+    'cutkelDesc': 'دەستکاریکەری ڤیدیۆی بێبەرامبەر و سەرچاوە کراوە',
     'privacyNotice':
-        'بێ ڕێکلام · بێ واتەرمارک · بێ هەژمار · بە تەواوی بێ ئینتەرنێت کاردەکات.',
+        'بێ ڕێکلام · بێ واتەرمارک · بێ هەژمار · تایبەت و لەسەر ئامێرەکەت.',
     'copyLink': 'کۆپیکردنی لینک',
     'copied': 'کۆپی کرا',
     'mergePdfs': 'تێکەڵکردنی PDF',
@@ -1001,9 +1001,9 @@ class AppLocalizations {
     'backSide': 'ڕووی دواوە',
     'createIdPdf': 'دروستکردنی ناسنامەی A4',
     'idCardLabel': 'کارتی ناسنامە',
-    'noOcrText': 'هێشتا دەق دەرنەهێنراوە. دوگمەی "دەرهێنانی دەق" دابگرە بۆ OCRی بێ ئینتەرنێت.',
+    'noOcrText': 'هێشتا دەق دەرنەهێنراوە. دوگمەی "دەرهێنانی دەق" دابگرە بۆ OCR لەسەر ئامێرەکەت.',
     'ocrAndroidNote':
-        'دەرهێنانی دەق 100% بێ ئینتەرنێت بۆ ئینگلیزی و عەرەبی و کوردیی سۆرانی بە Tesseract 5 و ML Kit لەسەر ئامێرەکە.',
+        'دەرهێنانی دەقی تایبەت لەسەر ئامێرەکەت بۆ ئینگلیزی و عەرەبی و کوردیی سۆرانی بە Tesseract 5 و ML Kit.',
     'ocrSavedLocally': 'دەقی OCR لەسەر ئامێرەکە پاشەکەوتکرا.',
     'extractText': 'دەرهێنانی دەق',
     'copyText': 'کۆپیکردنی هەموو',
@@ -1107,14 +1107,14 @@ class AppLocalizations {
     'enhancing': 'باشتر دەکرێت…',
     'reviewTitle': 'پێداچوونەوە',
     'edit': 'دەستکاری',
-    'manageOcrPacks': 'پاکێجەکانی OCRی ئۆفلاین',
+    'manageOcrPacks': 'پاکێجەکانی زمانی OCR',
     'downloadOcrPackBtn': 'داگرتنی OCRی کوردی / عەرەبی ({size})',
     'downloadPack': 'داگرتن',
     'downloaded': 'دامەزراوە',
     'notDownloaded': 'دانەگیراوە',
     'downloading': 'دادەگیرێت…',
     'deletePackConfirm':
-        'پاکێجی OCRی "{name}" ({size}) بسڕدرێتەوە؟ هەر کاتێک دەتوانیت دووبارە دایبگریتەوە.',
+        'پاکێجی زمانی OCRی "{name}" ({size}) بسڕدرێتەوە؟ هەر کاتێک دەتوانیت دووبارە دایبگریتەوە.',
     'packEnglish': 'ئینگلیزی (لاتینی)',
     'packArabic': 'عەرەبی',
     'packKurdish': 'کوردیی سۆرانی (ئەلفوبێی عەرەبی)',
@@ -1123,9 +1123,9 @@ class AppLocalizations {
     'exportTxt': 'هەناردەی .txt',
     'extractingPageOf': 'دەرهێنانی پەڕەی {c} / {t}…',
     'ocrOfflineReadyNote':
-        'دەرهێنانی دەقی 100% بێ ئینتەرنێت. پاکێجەکانی زمان بە شێوەی هەمیشەیی لەسەر ئامێرەکە پاشەکەوت دەکرێن.',
+        'دەرهێنانی دەقی تایبەت لەسەر ئامێرەکەت. پاکێجەکانی زمان بە شێوەی هەمیشەیی لەسەر ئامێرەکە پاشەکەوت دەکرێن.',
     'ocrPackMissingHint':
-        'پاکێجی زمانەکە تەنها یەکجار دابگرە بۆ دەرهێنانی دەقی کوردیی سۆرانی و عەرەبی بە تەواوی بێ ئینتەرنێت.',
+        'پاکێجی زمانەکە تەنها یەکجار دابگرە بۆ دەرهێنانی دەقی کوردیی سۆرانی و عەرەبی ڕاستەوخۆ لەسەر ئامێرەکەت.',
     'protectPdf': 'پاراستنی PDF',
     'tierLight': 'کەم',
     'tierLightDesc': 'بە ئەستەم هەستی پێدەکرێت · 180 DPI',
@@ -1149,9 +1149,9 @@ class AppLocalizations {
     'cacheAlreadyEmpty': 'کاش هەر بەتاڵە.',
     'downloadCancelled': 'داگرتن هەڵوەشێنرایەوە.',
     'offlineDownloadError':
-        'ئینتەرنێت نییە. بۆ ساتێک پەیوەندی ببەستە بۆ داگرتنی ئەم پاکێجەی OCR.',
+        'پەیوەندی نەبەسترا. لە پەیوەندییەکەت دڵنیابە و دووبارە هەوڵی داگرتنی ئەم پاکێجەی OCR بدەرەوە.',
     'desktopTesseractHint':
-        'بۆ دەرهێنانی دەقی کوردی سۆرانی و عەرەبی بێ ئینتەرنێت، Tesseract OCR لەسەر کۆمپیوتەرەکەت دابمەزرێنە.',
+        'بۆ دەرهێنانی دەقی کوردیی سۆرانی و عەرەبی لەسەر ئامێرەکەت، Tesseract OCR لەسەر کۆمپیوتەرەکەت دابمەزرێنە.',
     'rc4AsciiPasswordHint':
         'شێفرەی RC4-128 لەسەر کۆمپیوتەر باشتر پشتگیری لە وشەی نهێنیی لاتینی/ASCII دەکات.',
     'compressedNotSmaller':

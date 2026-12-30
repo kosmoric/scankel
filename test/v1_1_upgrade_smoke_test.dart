@@ -126,7 +126,7 @@ void main() {
 
       expect(OcrService.isRtlText('سڵاو کوردستان — بەخێربێن'), isTrue);
       expect(OcrService.isRtlText('مرحباً بكم في سکانكل'), isTrue);
-      expect(OcrService.isRtlText('Scankel Offline Scanner 1.1.3'), isFalse);
+      expect(OcrService.isRtlText('Scankel Document Scanner 1.1.4'), isFalse);
 
       final tmp = await Directory.systemTemp.createTemp('scankel_ocr_packs_');
       try {

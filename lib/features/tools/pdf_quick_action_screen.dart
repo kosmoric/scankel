@@ -702,7 +702,7 @@ class _PdfQuickActionScreenState extends State<PdfQuickActionScreen> {
                                   _encryptionAlgo != null
                                       ? l10n.pdfProtectedWith(_encryptionAlgo!)
                                       : (Platform.isAndroid
-                                          ? 'AES-256 · Offline'
+                                          ? 'AES-256 · On-Device'
                                           : 'RC4-128 · ISO 32000-1'),
                                   style: const TextStyle(
                                     fontSize: 11,

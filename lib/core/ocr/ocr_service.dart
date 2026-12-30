@@ -31,7 +31,7 @@ class OcrPackMissingException implements Exception {
 
   @override
   String toString() =>
-      'Missing offline OCR language pack(s): ${missingPacks.map((e) => e.id).join(', ')}';
+      'Missing OCR language pack(s): ${missingPacks.map((e) => e.id).join(', ')}';
 }
 
 /// 100% offline text extraction service supporting **English (`eng`)**,
@@ -131,7 +131,7 @@ class OcrService {
     }
 
     throw const OcrUnavailableException(
-      'Offline OCR engine not found. On Linux, install Tesseract:\n'
+      'On-device OCR engine not found. On Linux, install Tesseract:\n'
       'sudo apt install tesseract-ocr tesseract-ocr-eng tesseract-ocr-ara',
     );
   }
@@ -361,7 +361,7 @@ if (\$null -eq \$engine) {
     );
     if (res.exitCode != 0) {
       throw const OcrUnavailableException(
-        'Offline OCR engine not available on this Windows system.\n'
+        'On-device OCR engine not available on this Windows system.\n'
         'Install Tesseract OCR (with eng/ara/Arabic traineddata) or enable a Windows OCR language pack.',
       );
     }
