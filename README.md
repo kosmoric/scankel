@@ -1,4 +1,4 @@
-<img width="1366" height="729" alt="image" src="https://github.com/user-attachments/assets/fd26c4d5-d2bf-43ca-9d0b-26fdab5c579e" />
+<img width="1366" height="728" alt="image" src="https://github.com/user-attachments/assets/8c9c7655-cc62-499e-a0ca-163434b330ad" />
 # Scankel
 
 **Built by Kosmoric — Free, Open-Source & On-Device**
