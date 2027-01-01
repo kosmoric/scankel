@@ -2,7 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
-/// Complete offline localizations supporting:
+/// Complete built-in localizations supporting:
 /// - English (`en`, LTR)
 /// - Arabic (`ar`, RTL)
 /// - Kurdish Sorani (`ckb`, RTL)
@@ -297,7 +297,7 @@ class AppLocalizations {
   String get packKurdish => t('packKurdish');
   String get thisPage => t('thisPage');
   String get exportTxt => t('exportTxt');
-  String get ocrOfflineReadyNote => t('ocrOfflineReadyNote');
+  String get ocrOnDeviceReadyNote => t('ocrOnDeviceReadyNote');
   String get ocrPackMissingHint => t('ocrPackMissingHint');
   String get protectPdf => t('protectPdf');
   String get tierLight => t('tierLight');
@@ -318,7 +318,7 @@ class AppLocalizations {
   String get clearCacheConfirm => t('clearCacheConfirm');
   String get cacheAlreadyEmpty => t('cacheAlreadyEmpty');
   String get downloadCancelled => t('downloadCancelled');
-  String get offlineDownloadError => t('offlineDownloadError');
+  String get ocrDownloadNetworkError => t('ocrDownloadNetworkError');
   String get desktopTesseractHint => t('desktopTesseractHint');
   String get rc4AsciiPasswordHint => t('rc4AsciiPasswordHint');
   String get compressedNotSmaller => t('compressedNotSmaller');
@@ -565,7 +565,7 @@ class AppLocalizations {
     'allPagesCount': 'All Pages ({n})',
     'exportTxt': 'Export .txt',
     'extractingPageOf': 'Extracting page {c} / {t}…',
-    'ocrOfflineReadyNote':
+    'ocrOnDeviceReadyNote':
         'Private on-device OCR. Optional language packs are stored locally outside cache.',
     'ocrPackMissingHint':
         'Download this language pack once to extract Kurdish Sorani & Arabic text directly on your device.',
@@ -591,7 +591,7 @@ class AppLocalizations {
     'cacheCleared': 'Cache cleared ({size} freed)',
     'cacheAlreadyEmpty': 'Cache is already empty.',
     'downloadCancelled': 'Download cancelled.',
-    'offlineDownloadError':
+    'ocrDownloadNetworkError':
         'Could not connect. Check your network connection and try downloading this OCR language pack again.',
     'desktopTesseractHint':
         'Install Tesseract OCR on this computer to extract Kurdish Sorani & Arabic text locally.',
@@ -843,7 +843,7 @@ class AppLocalizations {
     'allPagesCount': 'كل الصفحات ({n})',
     'exportTxt': 'تصدير .txt',
     'extractingPageOf': 'استخراج الصفحة {c} / {t}…',
-    'ocrOfflineReadyNote':
+    'ocrOnDeviceReadyNote':
         'استخراج نص خاص على جهازك. حزم اللغات الاختيارية تُحفظ محلياً خارج الذاكرة المؤقتة.',
     'ocrPackMissingHint':
         'نزّل حزمة اللغة مرة واحدة لاستخراج النصوص العربية والكردية السورانية مباشرة على جهازك.',
@@ -869,7 +869,7 @@ class AppLocalizations {
     'cacheCleared': 'تم مسح الذاكرة المؤقتة (تم تحرير {size})',
     'cacheAlreadyEmpty': 'الذاكرة المؤقتة فارغة بالفعل.',
     'downloadCancelled': 'تم إلغاء التنزيل.',
-    'offlineDownloadError':
+    'ocrDownloadNetworkError':
         'تعذّر الاتصال. تحقق من اتصالك بالشبكة وحاول تنزيل حزمة لغة OCR مجدداً.',
     'desktopTesseractHint':
         'ثبّت Tesseract OCR على هذا الجهاز لاستخراج العربية والكردية السورانية محلياً.',
@@ -1122,7 +1122,7 @@ class AppLocalizations {
     'allPagesCount': 'هەموو پەڕەکان ({n})',
     'exportTxt': 'هەناردەی .txt',
     'extractingPageOf': 'دەرهێنانی پەڕەی {c} / {t}…',
-    'ocrOfflineReadyNote':
+    'ocrOnDeviceReadyNote':
         'دەرهێنانی دەقی تایبەت لەسەر ئامێرەکەت. پاکێجەکانی زمان بە شێوەی هەمیشەیی لەسەر ئامێرەکە پاشەکەوت دەکرێن.',
     'ocrPackMissingHint':
         'پاکێجی زمانەکە تەنها یەکجار دابگرە بۆ دەرهێنانی دەقی کوردیی سۆرانی و عەرەبی ڕاستەوخۆ لەسەر ئامێرەکەت.',
@@ -1148,7 +1148,7 @@ class AppLocalizations {
     'cacheCleared': 'کاش پاککرایەوە ({size} ئازاد کرا)',
     'cacheAlreadyEmpty': 'کاش هەر بەتاڵە.',
     'downloadCancelled': 'داگرتن هەڵوەشێنرایەوە.',
-    'offlineDownloadError':
+    'ocrDownloadNetworkError':
         'پەیوەندی نەبەسترا. لە پەیوەندییەکەت دڵنیابە و دووبارە هەوڵی داگرتنی ئەم پاکێجەی OCR بدەرەوە.',
     'desktopTesseractHint':
         'بۆ دەرهێنانی دەقی کوردیی سۆرانی و عەرەبی لەسەر ئامێرەکەت، Tesseract OCR لەسەر کۆمپیوتەرەکەت دابمەزرێنە.',

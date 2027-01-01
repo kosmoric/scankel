@@ -6,7 +6,7 @@ import '../../core/imaging/advanced_tools.dart';
 import '../../core/l10n/app_localizations.dart';
 import 'source_picker.dart';
 
-/// Offline CountCam / Object Counter:
+/// On-device CountCam / Object Counter:
 /// - Connected-components auto-detection for high-contrast objects (dark or light)
 /// - Tap anywhere on the photo to add a numbered pin; tap near an existing pin to remove it
 /// - Export/share annotated image with numbered badges

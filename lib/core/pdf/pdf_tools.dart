@@ -7,7 +7,7 @@ import '../models/filter_params.dart';
 import 'pdf_generator.dart';
 
 /// Cross-platform PDF utilities: streaming page rasterization, merging multiple
-/// PDFs, and splitting a PDF into individual pages. Zero watermarks, 100% offline.
+/// PDFs, and splitting a PDF into individual pages. No watermarks, private & on-device.
 ///
 /// On Android, [mergePdfFiles] and [splitPdfFile] delegate directly to Apache-2.0
 /// `pdfbox-android` (`NativePdfTools.kt`) so vector text/fonts are preserved and

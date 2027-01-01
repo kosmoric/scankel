@@ -701,7 +701,7 @@ class AppController extends ChangeNotifier {
     await refreshStorageUsage();
   }
 
-  // ---- Offline OCR ----
+  // ---- On-Device OCR ----
 
   Future<String> runOcrOnPage({
     required String docId,
@@ -727,7 +727,7 @@ class AppController extends ChangeNotifier {
   }
 
   /// Extracts text across every page of a document, saves each page's OCR text
-  /// locally for offline search, and returns the per-page list of extracted strings.
+  /// locally for on-device search, and returns the per-page list of extracted strings.
   Future<List<String>> runOcrOnDocument({
     required String docId,
     String languageHint = 'eng',

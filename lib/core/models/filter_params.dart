@@ -100,7 +100,7 @@ class FilterParams {
       Object.hash(filter, brightness, contrast, sharpness, quarterTurns);
 }
 
-/// 4 graduated offline PDF compression tiers matching Kosmoric's compression UX.
+/// 4 graduated on-device PDF compression tiers matching Kosmoric's compression UX.
 enum PdfCompressTier {
   /// High resolution & quality (180 DPI, q=86) — barely noticeable compression.
   light(dpi: 180.0, maxLongEdge: 2105, jpegQuality: 86),

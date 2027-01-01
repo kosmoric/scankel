@@ -12,7 +12,7 @@ import '../../core/state/app_controller.dart';
 import '../../ui/widgets/glass_surface.dart';
 import '../tools/source_picker.dart';
 
-/// 100% offline OCR text extractor & editor supporting **English (`eng`)**,
+/// Private on-device OCR text extractor & editor supporting **English (`eng`)**,
 /// **Arabic (`ara`)**, and **Kurdish Sorani (`ckb`)** via on-demand persistent
 /// `tessdata_fast` packs (outside `cache/`), single-page & all-pages extraction,
 /// automatic RTL direction detection, Copy All, Edit, Share, and Export `.txt`.
@@ -197,13 +197,13 @@ class _OcrViewerScreenState extends State<OcrViewerScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(l10n.downloadCancelled)),
       );
-    } on OcrOfflineException {
+    } on OcrNetworkException {
       if (!mounted) return;
       setState(() {
         _downloadingPackId = null;
         _downloadCancelToken = null;
         _downloadProgress = 0.0;
-        _error = l10n.offlineDownloadError;
+        _error = l10n.ocrDownloadNetworkError;
       });
     } catch (e) {
       if (!mounted) return;
@@ -415,10 +415,10 @@ class _OcrViewerScreenState extends State<OcrViewerScreen> {
                     SnackBar(content: Text(l10n.downloadCancelled)),
                   );
                 }
-              } on OcrOfflineException {
+              } on OcrNetworkException {
                 if (mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(l10n.offlineDownloadError)),
+                    SnackBar(content: Text(l10n.ocrDownloadNetworkError)),
                   );
                 }
               } catch (e) {
@@ -494,7 +494,7 @@ class _OcrViewerScreenState extends State<OcrViewerScreen> {
                         ],
                       ),
                       Text(
-                        l10n.ocrOfflineReadyNote,
+                        l10n.ocrOnDeviceReadyNote,
                         style: TextStyle(
                           fontSize: 12.5,
                           color: cs.onSurface.withAlpha(165),
@@ -830,7 +830,7 @@ class _OcrViewerScreenState extends State<OcrViewerScreen> {
                     ),
                   ],
 
-                  // Crisp one-tap Kurdish / Arabic offline OCR pack download pill
+                  // Crisp one-tap Kurdish / Arabic on-device OCR pack download pill
                   if (needsDownload || _downloadingPackId != null) ...[
                     const SizedBox(height: 10),
                     Container(
@@ -846,7 +846,7 @@ class _OcrViewerScreenState extends State<OcrViewerScreen> {
                         children: [
                           Row(
                             children: [
-                              Icon(Icons.offline_pin_outlined,
+                              Icon(Icons.translate_rounded,
                                   size: 18, color: cs.primary),
                               const SizedBox(width: 8),
                               Expanded(

@@ -32,7 +32,7 @@ import '../tools/watermark_stamp_screen.dart';
 /// Complete categorized **Tools** hub mirroring the 5-tab reference layout:
 /// **Scan | Import | Convert | Edit | Utilities**
 ///
-/// Every tool listed here is 100% real, free, open-source, offline, and watermark-free.
+/// Every tool listed here is free, open-source, private & on-device, with no ads or watermarks.
 /// Cloud-only / server-AI features (AI Chat, Solver AI, Formula OCR, Photo Translation)
 /// are intentionally excluded to uphold Scankel's zero-cloud guarantee.
 class ToolsHubScreen extends StatefulWidget {

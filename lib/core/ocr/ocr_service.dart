@@ -6,7 +6,7 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 import 'package:path/path.dart' as p;
 import 'ocr_pack_manager.dart';
 
-/// Thrown when no offline OCR engine is available on the current system.
+/// Thrown when no on-device OCR engine is available on the current system.
 class OcrUnavailableException implements Exception {
   final String message;
   const OcrUnavailableException(this.message);
@@ -34,15 +34,15 @@ class OcrPackMissingException implements Exception {
       'Missing OCR language pack(s): ${missingPacks.map((e) => e.id).join(', ')}';
 }
 
-/// 100% offline text extraction service supporting **English (`eng`)**,
+/// Private on-device text extraction service supporting **English (`eng`)**,
 /// **Arabic (`ara`)**, and **Kurdish Sorani (`ckb`)**.
 ///
-/// - **Android:** Native offline **Tesseract 5** (`tesseract4android`, Apache-2.0)
+/// - **Android:** Native on-device **Tesseract 5** (`tesseract4android`, Apache-2.0)
 ///   with persistent user-downloaded `tessdata_fast` packs for Kurdish Sorani,
 ///   Arabic, and English — plus zero-download **ML Kit Latin** fallback for
 ///   English-only scans when `eng.traineddata` is not yet installed.
 /// - **Windows:** Local Tesseract executable (using downloaded `tessdataDir` or
-///   system tessdata), with automatic fallback to built-in offline Windows Media OCR.
+///   system tessdata), with automatic fallback to built-in local Windows Media OCR.
 /// - **Linux:** Local Tesseract executable (using downloaded `tessdataDir` or
 ///   system tessdata).
 class OcrService {
@@ -80,7 +80,7 @@ class OcrService {
     return (await _findTesseractExecutable()) != null;
   }
 
-  /// Extracts text from an image file path completely offline.
+  /// Extracts text from an image file path locally on-device.
   ///
   /// [languageHint] accepts `'eng'`, `'ara'`, `'ckb'`, `'eng+ara'`, or `'eng+ckb'`.
   /// [tessdataRootPath] should be `LocalPaths.root.path` (parent of `tessdata/`).
@@ -122,7 +122,7 @@ class OcrService {
       );
     }
 
-    // Windows built-in offline fallback (zero external downloads needed!).
+    // Windows built-in local fallback (zero external downloads needed!).
     if (Platform.isWindows) {
       return _recognizeWithWindowsMediaOcr(
         imagePath,
@@ -301,7 +301,7 @@ class OcrService {
     return result.stdout.toString().trim();
   }
 
-  /// Uses Windows 10/11 built-in offline `Windows.Media.Ocr.OcrEngine` via PowerShell,
+  /// Uses Windows 10/11 built-in local `Windows.Media.Ocr.OcrEngine` via PowerShell,
   /// honoring [languageHint] (`ar-SA` / `en-US`) when installed in Windows.
   static Future<String> _recognizeWithWindowsMediaOcr(
     String imagePath, {

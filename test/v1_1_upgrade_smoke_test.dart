@@ -44,7 +44,7 @@ Uint8List _makeRichTestPage({int w = 1400, int h = 1000, int seed = 1}) {
 }
 
 void main() {
-  group('1. Offline 4-Tier PDF Compression & Password Encryption', () {
+  group('1. On-Device 4-Tier PDF Compression & Password Encryption', () {
     test('PdfCompressTier defines exact 4 graduated DPI/quality presets', () {
       expect(PdfCompressTier.light.dpi, 180.0);
       expect(PdfCompressTier.light.jpegQuality, 86);
@@ -116,7 +116,7 @@ void main() {
     });
   });
 
-  group('2. Offline OCR Pack Manager & RTL Detection', () {
+  group('2. On-Device OCR Pack Manager & RTL Detection', () {
     test('maps Kurdish Sorani, Arabic & English language hints and tracks local packs', () async {
       expect(OcrPackManager.toTesseractLangArg('eng'), 'eng');
       expect(OcrPackManager.toTesseractLangArg('ara'), 'ara');

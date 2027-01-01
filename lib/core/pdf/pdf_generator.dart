@@ -13,7 +13,7 @@ import '../imaging/image_pipeline.dart';
 import '../models/filter_params.dart';
 import 'pdf_encryptor.dart';
 
-/// Result of offline PDF compression with exact size savings metrics.
+/// Result of on-device PDF compression with exact size savings metrics.
 class CompressedPdfResult {
   final Uint8List pdfBytes;
   final File? outputFile;

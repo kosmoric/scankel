@@ -17,7 +17,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * 100% offline Android Tesseract 5 OCR bridge (`cz.adaptech.tesseract4android`, Apache-2.0).
+ * Private on-device Android Tesseract 5 OCR bridge (`cz.adaptech.tesseract4android`, Apache-2.0).
  *
  * Uses LSTM-only (`OEM_LSTM_ONLY`) with user-downloaded `tessdata_fast` models stored
  * persistently outside cache (supporting English `eng`, Arabic `ara`, and Kurdish Sorani

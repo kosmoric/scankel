@@ -16,7 +16,7 @@ class _LiveEraseStroke {
   _LiveEraseStroke(this.points, this.radiusRatio, this.mode);
 }
 
-/// Offline Smart Erase & Erase Marks canvas:
+/// On-device Smart Erase & Erase Marks canvas:
 /// - **Smart Patch** brush blends over smudges, fingers, & handwritten marks by sampling nearby paper color
 /// - **Whiteout** brush paints clean crisp white
 /// - **Auto-Erase Marks** removes pastel highlighter ink & faint pencil marks in one tap

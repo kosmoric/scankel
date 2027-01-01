@@ -12,7 +12,7 @@ import '../../core/state/app_controller.dart';
 import '../document/document_detail_screen.dart';
 import '../tools/source_picker.dart';
 
-/// Dedicated offline PDF Tools screen:
+/// Dedicated on-device PDF Tools screen:
 /// - Merge two or more existing PDFs
 /// - Split an existing PDF into separate single-page PDFs (all or selected pages)
 /// - Import an existing PDF into the library for cropping, filtering, signing, and OCR

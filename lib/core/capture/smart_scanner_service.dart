@@ -27,7 +27,7 @@ class SmartScanUnavailable extends SmartScanOutcome {
   const SmartScanUnavailable(this.reason);
 }
 
-/// Wraps `google_mlkit_document_scanner` (100% free, offline on-device ML model,
+/// Wraps `google_mlkit_document_scanner` (free, private on-device ML model,
 /// zero watermarks, zero cloud uploads of documents) on Android.
 class SmartScannerService {
   SmartScannerService._();

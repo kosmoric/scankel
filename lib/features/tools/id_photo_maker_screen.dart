@@ -12,7 +12,7 @@ class _IdPhotoPreset {
   double get aspectRatio => widthMm / heightMm;
 }
 
-/// Offline ID / Passport Photo Maker:
+/// On-device ID / Passport Photo Maker:
 /// - Standard photo sizes (`35×45 mm`, `2×2 in`, `3×4 cm`, `4×6 cm`)
 /// - Zoom & Pan framing
 /// - Optional exterior background replacement (White, Light Blue, Light Gray)

@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import 'package:image/image.dart' as img;
 import '../models/filter_params.dart';
 
-/// Pure-Dart offline document enhancement filters with O(W*H) integral-image
+/// Pure-Dart on-device document enhancement filters with O(W*H) integral-image
 /// illumination correction, adaptive thresholding, sharpening, and rotation.
 class ImageFilters {
   ImageFilters._();

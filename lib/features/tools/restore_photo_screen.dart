@@ -9,7 +9,7 @@ import '../../core/models/filter_params.dart';
 import '../../core/state/app_controller.dart';
 import '../document/document_detail_screen.dart';
 
-/// Offline Photo Restoration tool with interactive Before/After split slider:
+/// On-device Photo Restoration tool with interactive Before/After split slider:
 /// - Auto-levels + gray-world white balance
 /// - Gentle denoise smoothing
 /// - Unsharp mask sharpness & warmth tint

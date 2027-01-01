@@ -35,7 +35,7 @@ class EraseStrokeInput {
   });
 }
 
-/// Pure-Dart offline image processing tools powering the expanded Tools hub:
+/// Pure-Dart on-device image processing tools powering the expanded Tools hub:
 /// Timestamp, Custom Stamp/Watermark, Smart Erase, Auto Erase Marks,
 /// Restore Photo, Count Objects, and ID Photo Maker + printable sheet PDF.
 class AdvancedTools {

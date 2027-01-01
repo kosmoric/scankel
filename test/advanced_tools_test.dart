@@ -112,7 +112,7 @@ void main() {
     expect(blobs.length, equals(3));
   });
 
-  test('makeIdPhoto & printable PDF sheet and QrService roundtrip work offline', () async {
+  test('makeIdPhoto & printable PDF sheet and QrService roundtrip work on-device', () async {
     final portrait = img.Image(width: 400, height: 400, numChannels: 3);
     img.fill(portrait, color: img.ColorRgb8(210, 215, 220));
     img.fillCircle(portrait, x: 200, y: 180, radius: 70, color: img.ColorRgb8(90, 60, 50));

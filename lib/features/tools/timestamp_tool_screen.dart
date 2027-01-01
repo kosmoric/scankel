@@ -9,7 +9,7 @@ import '../../core/state/app_controller.dart';
 import '../document/document_detail_screen.dart';
 import 'source_picker.dart';
 
-/// Offline Timestamp Camera/Photo tool: stamps local date/time (plus optional note)
+/// On-device Timestamp Camera/Photo tool: stamps local date/time (plus optional note)
 /// cleanly onto a corner of the photo. Only runs when explicitly chosen by the user.
 class TimestampToolScreen extends StatefulWidget {
   final Uint8List imageBytes;

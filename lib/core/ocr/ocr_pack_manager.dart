@@ -9,10 +9,10 @@ class OcrDownloadCancelledException implements Exception {
   String toString() => 'Download cancelled.';
 }
 
-/// Thrown when the device is offline or cannot reach GitHub to download an OCR pack.
-class OcrOfflineException implements Exception {
+/// Thrown when the device has no network connection or cannot reach GitHub to download an OCR pack.
+class OcrNetworkException implements Exception {
   final String detail;
-  const OcrOfflineException(this.detail);
+  const OcrNetworkException(this.detail);
   @override
   String toString() => detail;
 }
@@ -51,7 +51,7 @@ class OcrDownloadCancelToken {
   }
 }
 
-/// Metadata for an on-demand offline Tesseract 5 (`tessdata_fast`, Apache-2.0) language pack.
+/// Metadata for an on-demand on-device Tesseract 5 (`tessdata_fast`, Apache-2.0) language pack.
 class OcrLanguagePack {
   /// Stable pack identifier (`'eng'`, `'ara'`, `'ckb'`).
   final String id;
@@ -224,7 +224,7 @@ class OcrPackManager {
   }
 
   /// Downloads [pack] atomically to `<tessdataDir>/<fileName>` via a `.part` temp file,
-  /// supporting cooperative cancellation via [cancelToken] and clean offline errors.
+  /// supporting cooperative cancellation via [cancelToken] and clean network errors.
   static Future<File> downloadPack({
     required Directory tessdataDir,
     required OcrLanguagePack pack,
@@ -316,7 +316,7 @@ class OcrPackManager {
       if (cancelToken?.isCancelled == true) {
         throw const OcrDownloadCancelledException();
       }
-      throw OcrOfflineException(e.message);
+      throw OcrNetworkException(e.message);
     } on TimeoutException catch (e) {
       if (await part.exists()) {
         try {
@@ -326,7 +326,7 @@ class OcrPackManager {
       if (cancelToken?.isCancelled == true) {
         throw const OcrDownloadCancelledException();
       }
-      throw OcrOfflineException(e.message ?? 'Connection timed out.');
+      throw OcrNetworkException(e.message ?? 'Connection timed out.');
     } on HandshakeException catch (e) {
       if (await part.exists()) {
         try {
@@ -336,7 +336,7 @@ class OcrPackManager {
       if (cancelToken?.isCancelled == true) {
         throw const OcrDownloadCancelledException();
       }
-      throw OcrOfflineException(e.message);
+      throw OcrNetworkException(e.message);
     } catch (_) {
       if (await part.exists()) {
         try {

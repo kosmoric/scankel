@@ -12,7 +12,7 @@ import 'source_picker.dart';
 
 enum PdfQuickActionKind { extractPages, lockPdf, compressPdf }
 
-/// Focused 100% offline PDF utility screen for:
+/// Focused private on-device PDF utility screen for:
 /// - **Extract PDF Pages**: Tap page thumbnails to pick & export a subset PDF
 /// - **Protect PDF (Lock)**: Password-protect any library doc or PDF with
 ///   confirm-password check (`AES-256` on Android via Apache-2.0 `pdfbox-android`

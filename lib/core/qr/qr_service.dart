@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:image/image.dart' as img;
 import 'package:zxing2/qrcode.dart';
 
-/// Pure-Dart offline QR code scanner & generator (`zxing2`).
+/// Pure-Dart on-device QR code scanner & generator (`zxing2`).
 /// Works identically on Android, Windows, and Linux with zero native bloat.
 class QrService {
   QrService._();
@@ -58,7 +58,7 @@ class QrService {
     });
   }
 
-  /// Generates a crisp PNG QR code image for arbitrary text offline.
+  /// Generates a crisp PNG QR code image for arbitrary text locally on-device.
   static Uint8List generateQrPng(String content, {int scale = 8, int quietZone = 4}) {
     final qr = Encoder.encode(content, ErrorCorrectionLevel.m);
     final matrix = qr.matrix!;

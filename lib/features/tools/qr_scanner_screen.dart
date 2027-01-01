@@ -8,7 +8,7 @@ import '../../core/qr/qr_service.dart';
 import '../capture/camera_scan_screen.dart';
 import 'source_picker.dart';
 
-/// Pure-Dart offline QR Code scanner & generator (works on Android, Windows, Linux).
+/// Pure-Dart on-device QR Code scanner & generator (works on Android, Windows, Linux).
 class QrScannerScreen extends StatefulWidget {
   const QrScannerScreen({super.key});
 

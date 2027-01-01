@@ -14,9 +14,9 @@ import 'source_picker.dart';
 
 enum ConvertToolKind { toWord, toExcel, toPpt, pdfToImages, pdfToLongImage }
 
-/// Unified offline conversion screen handling:
-/// - **To Word** (`.docx` built from offline OCR text, RTL-aware)
-/// - **To Excel** (`.xlsx` or `.csv` built from offline OCR rows/columns)
+/// Unified on-device conversion screen handling:
+/// - **To Word** (`.docx` built from on-device OCR text, RTL-aware)
+/// - **To Excel** (`.xlsx` or `.csv` built from on-device OCR rows/columns)
 /// - **To PPT** (`.pptx` presentation with one crisp slide per page image)
 /// - **PDF to Images** (batch JPG / PNG export)
 /// - **PDF to Long Image** (vertical stitched PNG / JPG preview + export)
@@ -133,14 +133,14 @@ class _ConvertExportScreenState extends State<ConvertExportScreen> {
       }
       await _checkMissingPacks();
       if (mounted) await _run();
-    } on OcrOfflineException {
+    } on OcrNetworkException {
       if (!mounted) return;
       setState(() {
         _working = false;
         _status = null;
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.offlineDownloadError)),
+        SnackBar(content: Text(l10n.ocrDownloadNetworkError)),
       );
     } catch (e) {
       if (!mounted) return;

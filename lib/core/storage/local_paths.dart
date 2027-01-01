@@ -16,7 +16,7 @@ class LocalPaths {
   Directory get exportsDir => Directory(p.join(root.path, 'exports'));
   Directory get tempDir => Directory(p.join(root.path, 'temp'));
 
-  /// Persistent offline OCR traineddata directory (outside cache/ so OS never evicts it).
+  /// Persistent on-device OCR traineddata directory (outside cache/ so OS never evicts it).
   Directory get tessdataDir => Directory(p.join(root.path, 'tessdata'));
 
   File get indexFile => File(p.join(root.path, AppConstants.dbFileName));

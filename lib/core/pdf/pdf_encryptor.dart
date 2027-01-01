@@ -32,7 +32,7 @@ class PdfEncryptor {
         text.contains('/Standard');
   }
 
-  /// Protects an on-disk PDF file with [userPassword] completely offline.
+  /// Protects an on-disk PDF file with [userPassword] locally on-device.
   ///
   /// - **Android:** Uses Apache-2.0 `pdfbox-android` (`NativePdfTools.kt`) with
   ///   AES-256 (AES-128 fallback), preserving all vector text & PDF 1.5–1.7

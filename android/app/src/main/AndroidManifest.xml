@@ -1,8 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Permissions for offline document scanning and local file import/export -->
+    <!-- Permissions for on-device document scanning and local file import/export -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.FLASHLIGHT" />
-    <!-- Strictly for optional user-triggered offline OCR language pack downloads (tessdata_fast); zero cloud OCR or telemetry -->
+    <!-- Strictly for optional user-triggered on-device OCR language pack downloads (tessdata_fast); zero cloud OCR or telemetry -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"

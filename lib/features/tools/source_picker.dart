@@ -14,7 +14,7 @@ import '../../core/state/app_controller.dart';
 import '../../ui/widgets/glass_surface.dart';
 import '../capture/camera_scan_screen.dart';
 
-/// Represents a resolved source chosen by any offline tool (library doc, image, or PDF).
+/// Represents a resolved source chosen by any on-device tool (library doc, image, or PDF).
 class ToolSource {
   final String title;
   final List<Uint8List> pageImages;

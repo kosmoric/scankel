@@ -20,7 +20,7 @@ import java.security.Security
 import java.util.concurrent.Executors
 
 /**
- * 100% offline Android PDF engine built on Apache-2.0 `pdfbox-android`.
+ * Private on-device Android PDF engine built on Apache-2.0 `pdfbox-android`.
  *
  * Streams input/output PDFs directly from disk without rasterizing or loading
  * page bitmaps into memory:

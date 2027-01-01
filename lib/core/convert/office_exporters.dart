@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:image/image.dart' as img;
 
-/// Pure-Dart offline converters generating valid OOXML Office files
+/// Pure-Dart on-device converters generating valid OOXML Office files
 /// (`.docx`, `.xlsx`, `.pptx`), `.csv`, and stitched vertical long images.
 /// Zero cloud calls, zero watermarks, zero native dependencies.
 class OfficeExporters {

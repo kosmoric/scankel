@@ -37,7 +37,7 @@ import 'trash_screen.dart';
 ///   - `Home`: Search bar + 4×2 circular Quick Tools grid + elevated rounded `Recents` sheet
 ///     with minimalist paper empty state, monochrome `Scan new docs` button, & glass-halo camera FAB.
 ///   - `Files`: Full library with folder pills, List/Grid toggle, sort, Trash, & Multi-Select batch bar.
-///   - `Tools`: Categorized offline tool hub.
+///   - `Tools`: Categorized on-device tool hub.
 ///   - `Settings`: Theme, RTL languages, defaults, signatures, storage & Kosmoric About.
 /// - **Desktop (`>=820px`)**: Collapsible floating smoked-glass sidebar + full library workspace with drag-and-drop import.
 class HomeScreen extends StatefulWidget {
